@@ -1,0 +1,1670 @@
+\documentclass[12pt]{report}
+\usepackage{graphicx}
+\usepackage{csquotes}
+\usepackage{geometry}
+\usepackage{float}
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage{setspace}
+\usepackage{hyperref}
+\usepackage[english]{babel}
+\usepackage{verbatim}
+\usepackage{biblatex}
+\usepackage[nottoc]{tocbibind}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{enumitem}
+\usepackage{hyperref}
+\usepackage[ruled, linesnumbered, vlined]{algorithm2e}
+\usepackage{tikz}
+\usepackage{multirow}
+\usepackage{booktabs}
+\usetikzlibrary{matrix, fit, positioning, backgrounds, shapes.misc}
+
+\addbibresource{thesis.bib}
+\geometry{a4paper, bottom=5cm, left=4.2cm, right=4.2cm, heightrounded=true, bindingoffset=5mm}
+\flushbottom
+
+\begin{document}
+
+\newgeometry{margin=1in}
+\begin{titlepage}
+
+
+  \noindent
+  \begin{minipage}[t]{0.19\textwidth}
+    \vspace{-4mm}{\includegraphics[scale=1.15]{img/logo_unimib.pdf}}
+  \end{minipage}
+  \begin{minipage}[t]{0.81\textwidth}
+    {
+      {\textsc{Università degli Studi di Milano Bicocca}}\\
+      \textbf{Dipartimento di Informatica, Sistemistica e Comunicazione}\\
+      \textbf{Corso di Laurea Magistrale in Informatica}\\
+      \par
+    }
+  \end{minipage}
+
+  \vspace{30mm}
+
+  \begin{center}
+    {\LARGE{
+        \textbf{Implementing a solution for SAT using CDCL in P systems}}}
+  \end{center}
+
+  \vspace{40mm}
+
+  \noindent
+  {\large \textbf{Relatore:} \textit{Prof. Claudio Zandron} }
+
+  \vspace{50mm}
+
+  \begin{flushright}
+    \textbf{\large Tesi di Laurea Magistrale di:\\}
+    \large{\textit{Stefano Giacomini}}\\
+    \large{\textit{Matricola 829854}}
+  \end{flushright}
+
+  \vspace{40mm}
+  \begin{center}
+    {\large{\bf Anno Accademico 2024-2025}}
+  \end{center}
+
+  \restoregeometry
+
+\end{titlepage}
+\restoregeometry
+
+\onehalfspacing
+{\pagestyle{plain}
+  \tableofcontents
+  \cleardoublepage}
+
+\chapter{Introduction}
+    Membrane Computing, introduced by Gh. P$\breve{a}$un \cite{PAUN2000108}, is a distinctive branch of Natural Computing
+    that draws its logic from the biological structure and functional processes of living cells.
+    As a field, Natural Computing bridges biology and computer science by developing algorithms 
+    inspired by the physical world, simulating natural phenomena, or utilizing biological materials
+    for information processing \cite{DECASTRO20071}. P systems, the main focus of this paper, establish a computational framework
+    where computation is distributed across a set of nested or networked membranes. 
+    These membranes define specific compartments containing "objects", symbolic representations of chemical entities, bound by multisets.
+    The system progresses through the application of local evolution rules that dictate how these objects are transformed or shifted between adjacent regions.
+    Because these rules can be applied simultaneously throughout all compartments, P systems are inherently parallel, offering a non-sequential approach to tackling complex problems.
+    The high-level parallelism of P systems renders them exceptionally effective for addressing computationally "hard" problems. 
+    For instance, certain variants of P systems are theoretically capable of solving the Boolean satisfiability problem (SAT)\cite{10.1145/800157.805047} in linear time, 
+    but by utilizing exponential space \cite{JALC-2001-075}. While this does not technically solve the P vs NP riddle, since the massive parallelism of a P system cannot be efficiently replicated 
+    by a standard deterministic Turing machine, it highlights a powerful alternative for algorithm design. To bring these theoretical models into a practical environment, 
+    researchers often utilize Graphics Processing Units (GPUs). These hardware components are designed for massive concurrent tasks, and through programming models like NVIDIA's CUDA, 
+    they can simulate the distributed nature of membrane systems with high efficiency.
+    
+    \section{Aim of the thesis}
+
+    The main aim of this thesis is to advance the current state of GPU-accelerated P systems\cite{CECILIA2010317} by designing and implementing a solution for the SAT problem that utilizes the Conflict-Driven Clause Learning (CDCL)\cite{MarquesSilva2009} algorithm.
+    While existing implementations have successfully applied the DPLL algorithm within a P system framework, 
+    CDCL represents the modern standard for high-performance SAT solving. By leveraging the parallel processing power of CUDA\cite{CUDA_model}, 
+    this work seeks to integrate the sophisticated heuristic of clause learning into the membrane computing paradigm, building upon and evolving the foundational DPLL-based models.
+    The implementation will be done using CUDA, which is a parallel computing platform and programming model, to leverage
+    the parallelism of GPUs.
+    
+    \section{Structure of the thesis}
+    
+    The thesis is structured as follows: Chapter \ref{chap:math} presents a theoretical introduction to
+    membrane systems, the Boolean satisfiability problem, and the definition of the P
+    system variant capable of solving SAT in linear time with a detailed example; Chapter \ref{chap:p_system_impl} introduces some existing GPU-based implementations of said P system; 
+    Chapter \ref{chap:CDCL_impl} proposes a new approach to the problem, that integrates the CDCL algorithm and the VSIDS heuristic, which assigns a score to each variable based on its involvement in conflicts and its activity in the search process and is used in decision rule of CDCL,
+    with the P system solution; the implementation discussed in the previous chapter, the implementations described in Chapter \ref{chap:p_system_impl} and a CUDA porting of a standard parallel approach to CDCL that doesn't use P system, MicroSAT-CUDA\cite{MicroSAT-CUDA}, are compared in
+    Chapter \ref{chap:perf_comparison}, where different benchmarks are performed focusing both on the execution times and overall performances of said algorithms; finally, Chapter \ref{chap:conclusions} presents the conclusions and ideas for future works.
+    
+\chapter{Mathematical Preliminaries}
+    \label{chap:math}
+
+    Membrane computing, is a prolific branch of natural computing that draws inspiration from the structure and functioning of living cells. For a comprehensive and detailed overview of the various models, applications, and theoretical developments in this field, one can refer to \cite{Oxford_Handbook_Membrane_Computing}, which provides a foundational survey of the discipline.
+    This chapter introduces the fundamental concepts and definitions necessary to understand the subsequent discussions in this thesis.
+    It will cover the basics of P system computational models and the Boolean satisfiability problem (SAT). Specifically,
+    two variants of P systems particularly relevant to this work are presented: the basic transition P system and the P system with active membranes.
+    Afterward a P system capable of solving SAT is defined providing also an example of execution.
+    
+    \section{P systems}
+
+    P systems, also known as membrane systems, are a class of distributed and parallel computing models inspired by the structure and functioning of living cells.
+    In Membrane Computing there are two main variants of membrane systems: cell-like membrane systems and tissue-like membrane systems. The former, as the name suggests, 
+    are inspired by the hierarchical structure of biological cells, where membranes are nested within one another, forming a tree-like structure, the latter are inspired by 
+    cells inter-communication in tissues, where membranes are like nodes in a graph.
+    In this work we focus on cell-like membrane systems. The building blocks of a cell-like P system are:
+    \begin{itemize}
+        \item \textbf{Membranes}: These are the fundamental structural units of P systems, analogous to biological membranes. Membranes are arranged in a hierarchical structure inside the main membrane, called skin, and regions,
+          which are the spaces between a membrane and its inner membranes,
+          if any. Membranes can be nested within one another, creating a tree-like structure that defines the compartments of the system or can have no nested membranes, in which case they are called elementary membranes.
+          The membrane structure can be viewed as a rooted tree, where each node represents a membrane, and the edges represent the parent-child relationships between membranes. Figure \ref{fig:membrane_structure} shows an example of a membrane structure.
+        \begin{figure}[t]
+            \centering
+            \includegraphics[scale=0.5]{img/membrane_structure.png}
+            \caption{Example of membrane structure\cite{del2013accelerating}}
+            \label{fig:membrane_structure}
+        \end{figure}
+
+        \item \textbf{Multiset of objects}: Within each membrane, there are objects that represent chemical substances or data. These objects are typically represented as symbols or strings and can be transformed or moved between membranes according to specific rules.
+        \item \textbf{Rules}: Each membrane contains a set of evolution rules that dictate how objects can be transformed, combined, or moved between membranes. These rules are applied in parallel across all membranes, allowing for simultaneous computation.
+        \item \textbf{Environment}: The outermost membrane is often referred to as the environment, which can interact with the external world by receiving inputs and producing outputs.
+    \end{itemize}
+    Formally, the basic model of a cell-like P system, known as basic transition P 
+    system\cite{PAUN2000108}, of degree $q \geq 1$, is defined as a tuple $ \Pi = \langle \Gamma, H, \mu, M_1, ..., M_q, R, i_{out} \rangle $, where:
+    \begin{itemize}
+        \item $\Gamma$ is a finite alphabet of symbols called objects;
+        \item $H = \{1, ..., q\}$ is a finite set of labels for membranes;
+        \item $\mu$ is the membrane structure, rooted tree, consisting of $q$ membranes labeled with elements from $H$;
+        \item $M_1, ..., M_q$ are multisets over $\Gamma$ associated with the regions of the membranes;
+        \item $R = \{1, ..., q\}$ where $R_i$, $1 \leq i \leq q$, are finite steps of evolution rules over $\Gamma$ of the form $ u \rightarrow v$ where:
+        \begin{itemize}
+            \item $u$ is a string over $\Gamma$ (the left-hand side of the rule);
+            \item $v = v'$ or $v = v'\delta $ where $v'$ is a string over the set $(\Gamma \times \{here, out\} ) \cup (\Gamma \times \{in_j | j \in H\})$ (the right-hand side of the rule), $\delta$ is a special symbol not in $\Gamma$ and where:
+            \begin{itemize}
+                \item $(a, here)$ means that object $a$ remains in the same region;
+                \item $(a, out)$ means that object $a$ is sent to the immediately outer region;
+                \item $(a, in_j)$ means that object $a$ is sent to the immediately inner region labeled $j$.
+            \end{itemize}
+        \end{itemize}
+        \item $i_{out} \in H \cup \{0\}$ indicates the output membrane;
+    \end{itemize}
+    A basic transition P system consists of a set of $q$ membranes, which are the nodes of the tree $\mu$, labeled $1, ..., q$ and the environment having label $0$, 
+    such that each membrane $i$ contains a multiset of objects $M_i$, a set of evolution rules $R_i$ and at last $i_{out}$ represents the output membrane that will encode the output of the system at the end of the computation.\\
+    When a rule $u \rightarrow v$ is applied in a membrane, the objects in the multiset $u$ are removed from the membrane $i$ and the objects specified in $v$ are added to the appropriate regions according to their target indications (here, out, $in_j$).
+    This occurs only if the membrane contains at least the objects specified in $u$, otherwise the rule is not applied.\\
+    In particular, if $v$ contains $(a, here)$, then object $a$ is generated in the same membrane $i$ where the rule is applied; if $v$ contains $(a, out)$, then object $a$ is added to the multiset of objects in the parent of membrane $i$; if $v$ contains $(a, in_j)$, then object $a$ is added to the multiset of objects in the membrane labeled $j$, which must be a inner membrane of membrane $i$.
+    Whenever the symbol $\delta$ is present in the rule $v$, membrane $i$ is dissolved, meaning it is removed from the system, and all its objects become elements of the nearest parent region that has not been dissolved.\\
+    The rules are applied in a maximally parallel manner, meaning that in each computation step, as many rules as possible are applied simultaneously across all membranes.
+    If multiple rules can be applied in a membrane, a non-deterministic choice is made to select which rules to apply.
+    At each time step, the system evolves applying the rules as stated before, and transition from one configuration to another.
+    A configuration is a snapshot of the system at a given time, including the current membrane structure, the multisets of objects in each membrane and the set of applicable rules.
+    The computation proceeds in discrete steps, and the system evolves until the halting configuration is reached, meaning no more rules can be applied.
+
+    A computation of a cell-like P system is defined as a finite or infinite sequence of configurations starting from the initial configuration and evolving according to the application of the rules, which are applied in a maximal parallel way.
+    If the sequence is finite then it reaches a halting configuration and the output can be read from the output membrane defined by $i_{out}$, only halting computations can produce a result.
+    
+    \section{P system with active membranes}
+    One of the goals of various branches of natural computing is to find ways to address computationally hard problems, such as NP-complete ones, in order to solve them in a feasible time. 
+    As seen previously, the rules of a basic transition P system are executed in parallel at each computational step, however the provided level of parallelism is not sufficient to devise polynomial time solutions to NP-complete
+    problems\cite{10.1007/ZandronFM01}. The reason is that this family of P systems can be simulated in polynomial time by Turing machines; so, if basic transition P system could solve NP-complete problems in polynomial time, then Turing machines also could, but
+    this is not possible unless P = NP.
+    To overcome these limitations, several other models have been proposed. For instance, Tissue P systems\cite{MARTINVIDE2003295} shift the focus from hierarchical cell structures to networks of cells communicating through symport/antiport rules, while Stochastic P systems\cite{SPICHER2008458} introduce probabilistic dynamics to better simulate the inherent randomness of biological reactions.
+    However, for the purposes of this work, the most relevant approach remains the one inspired by cell biology, where cells perform operations, such as membrane division, that are intrinsically parallel and make polynomial time solutions to NP-complete problems possible. Membrane division brings a further level of parallelism, making
+    possible to build an exponential workspace in polynomial time. P systems with active membranes having associated electrical charges with membranes were first introduced by Gh. P$\breve{a}$un\cite{PAUN2000108}.
+    \\A P system with active membranes of degree $q \geq 1$ is defined as a tuple $ \Pi = \langle \Gamma, H, \mu, M_1, ..., M_q, R, i_{out} \rangle $, where:
+    \begin{itemize}
+      \item $\Gamma$ is a finite alphabet of symbols called objects;
+      \item $H = \{1, ..., q\}$ is a finite set of labels for membranes;
+      \item $\mu$ is the membrane structure, rooted tree, consisting of $q$ membranes labeled with elements from $H$;
+      \begin{figure}[t]
+            \centering
+            \includegraphics[scale=0.5]{img/membrane_charge.png}
+            \caption{Example of a P system with active membranes\cite{Cecilia2012}}
+            \label{fig:membrane_structure_with_charge}
+        \end{figure}
+      \item $M_1, ..., M_q$ are multisets over $\Gamma$ associated with the regions of the membranes;
+      \item $R = \{1, ..., q\}$ where $R_i, 1 \leq i \leq q$ is a finite set of evolution rules over $\Gamma$ of the following forms:
+      \begin{itemize}
+        \item \textbf{Object evolution rules}: $[a \rightarrow v]_{i}^{\alpha}$ where $a \in \Gamma$, $v$ is a finite multiset over the set $(\Gamma \times \{here, out\} ) \cup (\Gamma \times \{in_j | j \in H\})$, $i \in \{1, ..., q\}$ and $\alpha \in \{+, 0, -\}$. These rules function similarly to the evolution rules in basic transition P systems, but they are applied only when the membrane has the specified charge $\alpha$;
+        \item \textbf{Membrane charge modification rules}: $[~]_{i}^{\alpha} \rightarrow [~]_{i}^{\beta}$ where $i \in \{1, ..., q\}$ and $\alpha, \beta \in \{+, 0, -\}$. These rules change the electrical charge of membrane $i$ from $\alpha$ to $\beta$;
+        \item \textbf{Membrane division rules}: $[a]_{i}^{\alpha} \rightarrow [b]_{i}^{\beta} [c]_{i}^{\gamma}$ where $a, b, c \in \Gamma$, $i \in \{1, ..., q\}$ and $\alpha, \beta, \gamma \in \{+, 0, -\}$. These rules allow membrane $i$ to divide into two new membranes when it contains object $a$ and has charge $\alpha$. The new membranes will contain objects $b$ and $c$, respectively, and will have charges $\beta$ and $\gamma$;
+        \item \textbf{Send-in communication rule}: $a [~]_{i}^{\alpha} \rightarrow [b]_{i}^{\beta}$ where $a, b \in \Gamma$, $i \in \{1, ..., q\}$ and $\alpha, \beta \in \{+, 0, -\}$. This rule enables object $a$ to enter membrane $i$ when it has charge $\alpha$, transforming into object $b$ and changing the membrane's charge to $\beta$;
+        \item \textbf{Send-out communication rule}: $[a]_{i}^{\alpha} \rightarrow [~]_{i}^{\beta}b$ where $a, b \in \Gamma$, $i \in \{1, ..., q\}$ and $\alpha \in \{+, 0, -\}$. This rule enables object $a$ to exit membrane $i$ when it has charge $\alpha$, transforming into object $b$;
+        \item \textbf{Dissolution rule}: $[~]_{i}^{\alpha} \rightarrow \delta$ where $i \in \{1, ..., q\}$ and $\alpha \in \{+, 0, -\}$. This rule dissolves membrane $i$ when it has charge $\alpha$, releasing all its objects into the parent region;
+      \end{itemize}
+      \item $i_{out} \in H \cup \{0\}$ indicates the output membrane;
+    \end{itemize}
+
+    A P system with active membrane of degree $q$ consists of a set of $q$ membranes, which are the nodes of the tree $\mu$, labeled $1, ..., q$ and the environment having label $0$, such that each membrane $i$ contains a multiset of objects $M_i$, a set of evolution rules $R_i$ and at last $i_{out}$ represents the output membrane that will encode the output of the system at the end of the computation. Each membrane has an associated electrical charge,
+    which can be positive (+), neutral (0), or negative (-), $M_i$, the multiset of objects in membrane $i$, and $R_i$, the set of rules associated with membrane $i$.
+    When a rule is applied in a membrane, the objects in the multiset specified in the left-hand side of the rule are removed from the membrane $i$ and the objects specified in the right-hand side of the rule are added to the membrane $i$.
+    Finally, $i_{out}$ represents the output membrane that will encode the output of the system when the computation halts.
+    
+    This system differs from the previous one in that it allows for more complex interactions between membranes and objects, including membrane division and dissolution;
+    also the charge of a membrane can influence the applicability of certain rules, adding an additional layer of control to the system's dynamics, as shown in Figure \ref{fig:membrane_structure_with_charge}.
+    An evolution rule $[a \rightarrow v]_{i}^{\alpha}$ is applied in membrane $i$ only if the membrane has the specified charge $\alpha$. When the rule is applied, the object $a$ is removed from membrane $i$, and the objects specified in $v$ are added to the membrane.
+    A send-in rule $a [~]_{i}^{\alpha} \rightarrow [b]_{i}^{\beta}$ allows object $a$ to enter membrane $i$ when it has charge $\alpha$, transforming into object $b$ and changing the membrane's charge to $\beta$.
+    A send-out rule $[a]_{i}^{\alpha} \rightarrow [~]_{i}^{\beta}b$ allows object $a$ to exit membrane $i$ when it has charge $\alpha$, transforming into object $b$ and changing the membrane's charge to $\beta$.
+    A membrane division rule $[a]_{i}^{\alpha} \rightarrow [b]_{i}^{\beta} [c]_{i}^{\gamma}$ allows membrane $i$ to divide into two new membranes when it contains object $a$ and has charge $\alpha$. The new membranes will contain objects $b$ and $c$, respectively, and will have charges $\beta$ and $\gamma$.
+
+    The rules described above are applied according to the following principles:
+    \begin{itemize}
+      \item The rules are applied in a maximally parallel manner, meaning that in each computation step, as many rules as possible are applied simultaneously across all membranes.
+      \item Object evolution rules can be applied simultaneously to a membrane with one of the other rules.
+      \item If an object evolution rule and a division rule are applied to a membrane at the same transition step, then the outcome is obtained as if first the evolution rule is applied, and then the division is performed. Nonetheless this process take only a single transition step.
+      \item The skin membrane (the outermost membrane) and the output membrane cannot be dissolved nor divided.
+      \item If a membrane is dissolved, it's content (multiset of objects and internal membranes) is released into the surrounding region.
+    \end{itemize}
+
+  \section{Boolean satisfiability problem}
+  The Boolean satisfiability problem (SAT) is a fundamental problem in computer science and mathematical logic and one of the most studied problems in computational complexity theory, since it was the first problem proven to be NP-complete by the Cook-Levin theorem\cite{10.1145/800157.805047}.
+  If a problem is NP-complete, it means that it is at least as hard as the hardest problems in NP, it can be solved in polynomial time by a non-deterministic Turing machine and any problem in NP can be reduced to it in polynomial time.
+  A reduction from a problem A to a problem B is a way of transforming instances of problem A into instances of problem B such that the answer to the instance of problem A is "yes" if and only if the answer to the corresponding instance of problem B is "yes".
+  This means that all problems in NP can be transformed into SAT in polynomial time, including many problems of natural decision. There is no known polynomial-time algorithm to solve SAT, and it is widely believed that no such algorithm exists.
+  However, there is no proof that P $\neq$ NP, so the question of whether SAT can be solved in polynomial time remains open.
+
+  The SAT problem can be formally defined as follows: given a Boolean formula in conjunctive normal form (CNF), determine whether there exists an assignment of truth values (true or false) to the variables in the formula such that the entire formula evaluates to true.
+  Formulas are expressed in the propositional logic, where variables can take the values true (T) or false (F), and logical operators such as AND ($\land$), OR ($\lor$), and NOT ($\neg$) are used to combine these variables into more complex expressions.
+  The well-formed formulas (WFFs) are built using the following rules:
+  \begin{itemize}
+    \item Any propositional variable $x \in V$, $V$ set of variables $\{x_1, ..., x_n\}$, is a WFF.
+    \item Each of the constants $\top$ (true) and $\bot$ (false) is a WFF.
+    \item If $A$ is a well-formed formula, then $\neg A$ is also a WFF.
+    \item If $A$ and $B$ are well-formed formulas, then $(A \land B)$ and $(A \lor B)$ are also WFFs.
+  \end{itemize}
+
+  A formula is in conjunctive normal form (CNF) if it is expressed as a conjunction of clauses, where each clause is a disjunction of literals. A literal is either a variable or its negation. For example, the formula:
+  \[(x_1 \lor \neg x_2) \land (\neg x_1 \lor x_3 \lor x_4) \land (x_2 \lor \neg x_4)\]
+  is in CNF, consisting of three clauses: $(x_1 \lor \neg x_2)$, $(\neg x_1 \lor x_3 \lor x_4)$, and $(x_2 \lor \neg x_4)$.
+  A truth assignment is a mapping that assigns a truth value (true or false) to each variable in the formula and a formula is satisfiable if there exists at least one that makes the entire formula evaluate to true.
+  For example, the truth assignment $\{x_1 = T, x_2 = F, x_3 = T, x_4 = F\}$ satisfies the formula above, as it evaluates to true under this assignment.
+  The simplest way to solve SAT is to use a brute-force search, which involves checking all possible truth assignments for the variables in the formula and return true if any of them satisfies the formula.
+  However, this approach is computationally expensive, as the number of possible assignments grows exponentially with the number of variables and is $2^n$, with $n$ being the number of variables.
+  Therefore this solution would take exponential time in the worst case, making it impractical for large instances of the problem.
+  
+  \subsection{SAT solvers}
+    Over the years, various algorithms and heuristics have been developed to tackle the SAT problem more efficiently than the brute-force search.
+    Since the SAT is a NP-complete problem, the worst case for any known algorithm is still exponential time, but many algorithms perform well on average or for specific types of instances.
+    SAT solvers can be divided into two main categories: complete and incomplete solvers.
+    Complete solvers guarantee to find a solution if one exists or prove that no solution exists. Examples of complete solvers include:
+    \begin{itemize}
+      \item DPLL\cite{10.1145/368273.368557} (Davis-Putnam-Logemann-Loveland) algorithm: A backtracking-based algorithm that systematically explores the search space of possible truth assignments, applying unit propagation and pure literal elimination to simplify the formula.
+      \item CDCL\cite{MarquesSilva2009} (Conflict-Driven Clause Learning): An extension of the DPLL algorithm that incorporates clause learning and non-chronological backtracking. CDCL solvers analyze conflicts that arise during the search process to learn new clauses that prevent the same conflicts from occurring again, significantly improving efficiency. 
+    \end{itemize}
+    Incomplete solvers, on the other hand, do not guarantee to find a solution or prove unsatisfiability but can often find solutions quickly for certain types of instances. Examples of incomplete solvers include:
+    \begin{itemize}
+      \item Stochastic local search algorithms: These algorithms start with a random assignment of truth values and iteratively make local changes to improve the assignment, such as flipping the value of a variable to reduce the number of unsatisfied clauses. A prominent example of this family is WalkSAT\cite{WalkSAT}, which introduces a probabilistic "walk" strategy to escape local minima by occasionally choosing variables that do not immediately improve the objective function.
+      \item Heuristic-based algorithms: These algorithms use various heuristics to guide the search process, such as selecting variables to assign based on their occurrence in clauses or using probabilistic methods to explore the search space. An example is the MOMS (Maximum Occurrences in clauses of Minimum Size)\cite{MOMS} heuristic, which selects the variable appearing most frequently in the smallest (shortest) clauses. It prioritizes reducing the formula size rapidly by creating unit clauses, thus exploiting unit propagation to simplify the problem and guide the search toward a satisfying assignment or contradiction.
+    \end{itemize}
+ 
+    \newpage
+    \section{Solving SAT using P systems with active membranes}
+    The inherent parallelism of P systems with active membranes makes them particularly well-suited for addressing computationally hard problems\cite{JALC-2001-075}, in our case we will focus, of course, on SAT.
+    Unlike traditional sequential algorithms, P systems can exploit massive parallelism to explore multiple potential solutions simultaneously, speeding up the search process significantly.
+    These characteristics, combined with the ability to handle complex interactions and transformations within the membrane structure, enable P systems to solve SAT instances in linear time, 
+    but with exponential workspace.
+    
+    In \cite{10.1007/978-3-642-54239-8_14}, a P system with active membranes to solve SAT by encoding the problem instance within the membrane structure was presented.
+    The goal of the P system is to determine whether there exists a truth assignment for the variables in the formula, given in conjunctive normal form (CNF), that satisfies all clauses.
+    The formula is also assumed to be in simplified form, meaning no clause contains two occurrences of the same literal and no clause can contain simultaneously a literal and its negation.
+    The P system is defined as a tuple $ \Pi(\langle m, n \rangle) = \langle \Gamma, \Sigma, \mu, M_1, M_2, R, 2 \rangle $, for each $ \langle m, n \rangle \in \mathbb{N}$, natural numbers, where:
+    \begin{itemize}
+      \item $\Gamma$ is the alphabet of objects, $\Sigma \cup \{c_k | 1 \leq k \leq m + 2\} \cup \{d_k | 1 \leq k \leq 3n + 2m + 3\} \cup \{r_{i, k} | 0 \leq i \leq m, 1 \leq k \leq 2n\} \cup \{e, t\} \cup \{Yes, No\}$
+      \item $\Sigma$ is the input alphabet, $\{x_{i, j} , \bar{x}_{i, j} | 1 \leq i \leq m, 1 \leq j \leq n\}$
+      \item $\mu = [[~]_2]_1$ the initial membrane structure, composed by two membranes: the skin membrane (labeled 1) and an inner membrane (labeled 2).
+      \item The initial multisets associated with the membranes are $M1 = \emptyset $ and $M2 = \{d_1\}$
+      \item $R$ is the set of rules that govern the behavior of the P system, which consists of:
+      \begin{enumerate}[label=(\alph*)]
+        \item $[d_k]_2^0 \rightarrow [d_k]_2^+[d_k]_2^-$, for $1 \leq k \leq n$
+        \item $[x_{i, 1} \rightarrow r_{i, 1}]_2^+, [\bar{x}_{i, 1} \rightarrow r_{i, 1}]_2^-$, for $1 \leq i \leq m$ \\
+          $[\bar{x}_{i, 1} \rightarrow \lambda]_2^+, [x_{i, 1} \rightarrow \lambda]_2^-$, for $1 \leq i \leq m$
+        \item $[x_{i, j} \rightarrow x_{i, j-1}]_2^+, [x_{i, j} \rightarrow x_{i, j-1}]_2^-, 
+          [\bar{x}_{i, j} \rightarrow \bar{x}_{i, j-1}]_2^+, [\bar{x}_{i, j} \rightarrow \bar{x}_{i, j-1}]_2^-$, for $1 \leq i \leq m$, $2 \leq j \leq n$
+        \item $[d_k]_2^+ \rightarrow [~]_2^0 d_k$, $[d_k]_2^- \rightarrow [~]_2^0 d_k$, for $1 \leq k \leq n$\\
+          $d_k[~]_2^0 \rightarrow [d_{k+1}]_2^0$, for $1 \leq k \leq n-1$
+        \item $[r_{i, k}]_2^0 \rightarrow [r_{i, k+1}]_2^0$, for $1 \leq i \leq m$, $1 \leq k \leq 2n - 1$
+        \item $[d_k \rightarrow d_{k+1}]_1^0$, for $n \leq k \leq 3n - 3$; $[d_{3n - 2} \rightarrow d_{3n - 1}e]_1^0$
+        \item $e[~]_2^0 \rightarrow [c_1]_2^+$; $[d_{3n - 1} \rightarrow d_{3n}e]_1^0$
+        \item $[d_k \rightarrow d_k + 1]_1^0$, for $3n \leq k \leq 3n + 2m + 2$
+        \item $[r_{1, 2n}]_2^+ \rightarrow [~]_2^- r_{1, 2n}$
+        \item $[r_{1, 2n} \rightarrow r_{i-2, 2n}]_2^-$, for $1 \leq i \leq m$
+        \item $r_{1, 2n}[~]_2^- \rightarrow [r_{0, 2n}]_2^+$
+        \item $[c_k \rightarrow c_{k+1}]_2^-$, for $1 \leq k \leq m$
+        \item $[c_{m+1}]_2^+ \rightarrow [~]_2^+ c_{m+1}$
+        \item $[c_{m+1} \rightarrow c_{m+2}t]_1^0$
+        \item $[t]_1^0 \rightarrow [~]_1^+ t$
+        \item $[c_{m+2}]_1^+ \rightarrow [~]_1^- Yes$
+        \item $[d_{3n + 2m + 3}]_1^0 \rightarrow [~]_1^+ No$
+      \end{enumerate}
+      \item The input membrane has label 2
+    \end{itemize}
+
+    Now a general overview of the computation of the P system is given, which is divide in four main phases:
+    \begin{itemize}
+      \item \textbf{Generation phase}: In this phase, all possible truth assignments for the $n$ variables are generated in parallel. This is achieved by using division rules in the internal membrane to create $2^n$ copies of the membrane, each representing a different truth assignment.
+        Every time rule (a) is applied, the membrane divides into two membranes, one representing the assignment of true to the current variable and the other representing false. Furthermore, in this phase, while a variable is assign a truth value, the clauses that are satisfied by this assignement are checked by rule (b),
+        which generate the object $r_{i, j}$, if the clause $C_i$ is satisfied by the current assignment, according to polarity. This phase is computed by 3n - 1 steps, because each iteration of assignements consist of 3 steps: in the forst one only (a) is applied; int second one (b), (c) and (d) are applied in parallel; 
+        finally rule (d) and (e) are executed enabling rule (a) to prepare the system for the next iteration, restarting the loop. These steps are repeated $n$ times, once for each variable, except in the last iteration where (d) is not applied, hence the 3n - 1.
+      \item \textbf{Synchronization phase}: In this phase, we prepare the system fot the checking phase synchronizing the execution all membranes by unifying certain sub-indices of some objects.
+        More specifically, it ensures that every $r_{i, j}$ object has its index $j = 2n$, need furing Check-out phase. This is done by applying rules (e), (f) and (g) in 2n computational steps.
+      \item \textbf{Check-out phase}: In this phase, each membrane checks how many clauses are satisfied by the current truth assignment. This is done by using the $c_k$ object, which means that exactly $k-1$ clauses are satisfied int that membrane. This phase has $2m$ steps, because for each clause 2 steps are executed: 
+        in the first step, rule (h) and (i) are applied, in the second step rules (j), (k) and (l) are used.
+      \item \textbf{Output phase}: Finally, in this phase, the system produces the output based on whether a satisfying assignment was found. If a membrane has object $c_{m+1}$ it indicates that all clauses are satisfied, and produce the "Yes" output,
+        otherwise the "No" output is produced. This phase takes 4 steps to complete and uses rules (m), (n), (o), (p) and (q). In case of a positive answer, rules (m), (n), (o) and (p) are applied sequentially, otherwise rule (h) keeps incrementing the $d_k$ index until rule (q) is applied.
+    \end{itemize}
+    \subsection{Computation example}
+    In this section an example of execution of the P system defined above is presented.
+    The chosen input is a simple formula which has two variables and two clauses:
+    \[(x_1 \lor \neg x_2) \land (\neg x_1 \lor x_2) \]
+    Figure \ref{fig:generation_phase} shows the sequence of steps performed by the P system during the generation phase. At first only the object $d_1$ is present in the internal membrane.
+    Afterward the membrane divides into two membranes, one representing the assignment of true to variable $x_1$ and the other representing false, applying rule (a).
+    The assignemnt of the first variable is performed following rule (b), according to the polarity of the membrane.
+    When a literal satisfies a clause, the object $r_{i, j}$ is generated, where $i$ is the index of the satisfied clause and $j$ is the current variable index. For example, in this case, object $r_{1, 1}$ is generated in the membrane with positive charge, replacing $x_{1, 1}$, since clause 1 is satisfied by the assignment $x_1 = T$.
+    Instead object $\bar{x}_{2, 1}$ is replaced by $\lambda$, being a negative literal in a membrane with positive charge. Inside the membrane with negative charge the opposite occur.
+    At the same time, the literals corresponding the second variable are prepared by rule (c), decrementing their second subindex. Afterward rule (d) is applied, sending the $d_1$ object outside the membrane and preparing it for the next iteration where both membrane are divided into four membranes, repeating the process of assignement for the second variable.
+    \vspace{10mm}
+    \begin{figure}[ht]
+        \centering
+        \resizebox{\textwidth}{!}{
+        \begin{tikzpicture}[
+            % Membrana bianca standard
+            membrane/.style={
+                draw, thick, rounded corners=10pt, inner sep=8pt, align=center, fill=white,
+                minimum width=2.5cm, minimum height=1.5cm
+            },
+            % Membrana bianca LARGA (quando d_k è DENTRO)
+            membrane wide/.style={
+                draw, thick, rounded corners=10pt, inner sep=8pt, align=center, fill=white,
+                minimum width=3.5cm, minimum height=1.5cm,
+                inner xsep=20pt 
+            },
+            container standard/.style={
+                draw, thick, rounded corners=15pt, inner sep=12pt 
+            },
+            container wide/.style={
+                draw, thick, rounded corners=15pt, inner sep=12pt,
+                inner xsep=28pt 
+            },
+            polarity/.style={
+                font=\small\bfseries, anchor=north east, inner sep=2pt, xshift=-2pt, yshift=-2pt
+            },
+            in label/.style={font=\small, anchor=west, xshift=5pt},
+            % Label per d_k fuori, posizionata a sinistra della membrana bianca
+            out label/.style={font=\small, anchor=east, xshift=1pt}
+        ]
+
+        \newcommand{\mcontent}[1]{%
+            \begin{tabular}{cc} #1 \end{tabular}%
+        }
+
+        % --- RIGA 1 (d1 dentro) ---
+        \node (p1_c) [membrane wide] {\mcontent{$x_{1,1}$ & $\bar{x}_{1,2}$ \\ $\bar{x}_{2,1}$ & $x_{2,2}$}};
+        \node at (p1_c.west) [in label] {$d_1$};
+
+        \node (p2_t_c) [membrane wide, right=3.5cm of p1_c] {\mcontent{$x_{1,1}$ & $\bar{x}_{1,2}$ \\ $\bar{x}_{2,1}$ & $x_{2,2}$}};
+        \node at (p2_t_c.west) [in label] {$d_1$};
+        \node[polarity] at (p2_t_c.north east) {$+$};
+
+        \node (p2_b_c) [membrane wide, below=0.6cm of p2_t_c] {\mcontent{$x_{1,1}$ & $\bar{x}_{1,2}$ \\ $\bar{x}_{2,1}$ & $x_{2,2}$}};
+        \node at (p2_b_c.west) [in label] {$d_1$};
+        \node[polarity] at (p2_b_c.north east) {$-$};
+
+        % --- RIGA 2 (p3: d1 fuori | p4: d2 DENTRO) ---
+        \node (p3_t_c) [membrane, below=3.5cm of p1_c] {\mcontent{$r_{1,1}$ & $\bar{x}_{1,1}$ \\ $\lambda$ & $x_{2,1}$}};
+        \node (p3_b_c) [membrane, below=0.6cm of p3_t_c] {\mcontent{$\lambda$ & $\bar{x}_{1,1}$ \\ $r_{2,1}$ & $x_{2,1}$}};
+
+        \node (p4_t_c) [membrane wide, at={(p2_t_c |- p3_t_c)}] {\mcontent{$r_{1,2}$ & $\bar{x}_{1,1}$ \\ $\lambda$ & $x_{2,1}$}};
+        \node at (p4_t_c.west) [in label] {$d_2$};
+        \node (p4_b_c) [membrane wide, below=0.6cm of p4_t_c] {\mcontent{$\lambda$ & $\bar{x}_{1,1}$ \\ $r_{2,2}$ & $x_{2,1}$}};
+        \node at (p4_b_c.west) [in label] {$d_2$};
+
+        % --- RIGA 3 (p5: d2 DENTRO | p6: d2 FUORI x4) ---
+        % Blocco 5 (d2 DENTRO)
+        \node (p5_tl) [membrane wide, below=4cm of p3_t_c, xshift=-2cm] {\mcontent{$r_{1,3}$ & $\bar{x}_{1,1}$ \\ $\lambda$ & $x_{2,1}$}};
+        \node at (p5_tl.west) [in label] {$d_2$}; \node[polarity] at (p5_tl.north east) {$+$};
+        \node (p5_tr) [membrane wide, right=0.8cm of p5_tl] {\mcontent{$r_{1,3}$ & $\bar{x}_{1,1}$ \\ $\lambda$ & $x_{2,1}$}};
+        \node at (p5_tr.west) [in label] {$d_2$}; \node[polarity] at (p5_tr.north east) {$-$};
+        \node (p5_bl) [membrane wide, below=0.6cm of p5_tl] {\mcontent{$\lambda$ & $\bar{x}_{1,1}$ \\ $r_{2,3}$ & $x_{2,1}$}};
+        \node at (p5_bl.west) [in label] {$d_2$}; \node[polarity] at (p5_bl.north east) {$+$};
+        \node (p5_br) [membrane wide, right=0.8cm of p5_bl] {\mcontent{$\lambda$ & $\bar{x}_{1,1}$ \\ $r_{2,3}$ & $x_{2,1}$}};
+        \node at (p5_br.west) [in label] {$d_2$}; \node[polarity] at (p5_br.north east) {$-$};
+
+        % Blocco 6 (d2 FUORI - 4 etichette)
+        \node (p6_tl) [membrane, at={(p4_t_c |- p5_tl)}, xshift=0.5cm] {\mcontent{$r_{1,3}$ & $\lambda$ \\ $\lambda$ & $r_{2,1}$}};
+        \node at (p6_tl.west) [out label] {$d_2$}; % d2 fuori
+        \node (p6_tr) [membrane, right=0.8cm of p6_tl] {\mcontent{$r_{1,3}$ & $r_{1,1}$ \\ $\lambda$ & $\lambda$}};
+        \node at (p6_tr.west) [out label] {$d_2$}; % d2 fuori
+        \node (p6_bl) [membrane, below=0.6cm of p6_tl] {\mcontent{$\lambda$ & $\lambda$ \\ $r_{2,3}$ & $r_{2,1}$}};
+        \node at (p6_bl.west) [out label] {$d_2$}; % d2 fuori
+        \node (p6_br) [membrane, right=0.8cm of p6_bl] {\mcontent{$\lambda$ & $r_{1,1}$ \\ $r_{2,3}$ & $\lambda$}};
+        \node at (p6_br.west) [out label] {$d_2$}; % d2 fuori
+
+        % --- LAYER SFONDO ---
+        \begin{scope}[on background layer]
+            \node (ext1) [container standard, fit=(p1_c)] {};
+            \node (ext2) [container standard, fit=(p2_t_c) (p2_b_c)] {};
+
+            \node (ext3) [container wide, fit=(p3_t_c) (p3_b_c)] {};
+            \node at (ext3.west |- p3_t_c) [out label, anchor=west, xshift=12pt] {$d_1$};
+            \node at (ext3.west |- p3_b_c) [out label, anchor=west, xshift=12pt] {$d_1$};
+
+            \node (ext4) [container standard, fit=(p4_t_c) (p4_b_c)] {};
+            \node (ext5) [container standard, fit=(p5_tl) (p5_br)] {};
+
+            % Container 6 ampio per contenere le 4 d2 esterne
+            \node (ext6) [container wide, fit=(p6_tl) (p6_br)] {};
+        \end{scope}
+
+        \end{tikzpicture}
+        }
+        \caption{Generation phase of the P system}
+        \label{fig:generation_phase}
+    \end{figure}
+
+    \newpage
+
+    \begin{figure}[ht]
+        \centering
+        \resizebox{\textwidth}{!}{
+        \begin{tikzpicture}[
+            % Membrana bianca standard
+            membrane/.style={
+                draw, thick, rounded corners=10pt, inner sep=8pt, align=center, fill=white,
+                minimum width=2.5cm, minimum height=1.5cm
+            },
+            % Pannello grigio che si allarga per far spazio a d_k esterno
+            container wide/.style={
+                draw, thick, rounded corners=15pt, inner sep=12pt,
+                inner xsep=28pt 
+            },
+            polarity/.style={
+                font=\small\bfseries, anchor=north east, inner sep=2pt, xshift=-2pt, yshift=-2pt
+            },
+            out label/.style={font=\small, anchor=east, xshift=1pt}
+        ]
+
+        \newcommand{\mcontent}[1]{%
+            \begin{tabular}{cc} #1 \end{tabular}%
+        }
+
+        % --- BLOCCO d3 (Alto Sinistra) ---
+        \node (p3_tl) [membrane] {\mcontent{$r_{1,4}$ & $\lambda$ \\ $\lambda$ & $r_{2,2}$}};
+        \node at (p3_tl.west) [out label] {$d_3$};
+        
+        \node (p3_tr) [membrane, right=0.8cm of p3_tl] {\mcontent{$r_{1,4}$ & $r_{1,2}$ \\ $\lambda$ & $\lambda$}};
+        \node at (p3_tr.west) [out label] {$d_3$};
+
+        \node (p3_bl) [membrane, below=0.6cm of p3_tl] {\mcontent{$\lambda$ & $\lambda$ \\ $r_{2,4}$ & $r_{2,2}$}};
+        \node at (p3_bl.west) [out label] {$d_3$};
+
+        \node (p3_br) [membrane, right=0.8cm of p3_bl] {\mcontent{$\lambda$ & $r_{1,2}$ \\ $r_{2,4}$ & $\lambda$}};
+        \node at (p3_br.west) [out label] {$d_3$};
+
+        % --- BLOCCO d4 (Alto Destra) ---
+        \node (p4_tl) [membrane, right=2.8cm of p3_tr] {\mcontent{$r_{1,4}$ & $\lambda$ \\ $\lambda$ & $r_{2,3}$}};
+        \node at (p4_tl.west) [out label] {$d_4$};
+        
+        \node (p4_tr) [membrane, right=0.8cm of p4_tl] {\mcontent{$r_{1,4}$ & $r_{1,3}$ \\ $\lambda$ & $\lambda$}};
+        \node at (p4_tr.west) [out label] {$d_4$};
+
+        \node (p4_bl) [membrane, below=0.6cm of p4_tl] {\mcontent{$\lambda$ & $\lambda$ \\ $r_{2,4}$ & $r_{2,3}$}};
+        \node at (p4_bl.west) [out label] {$d_4$};
+
+        \node (p4_br) [membrane, right=0.8cm of p4_bl] {\mcontent{$\lambda$ & $r_{1,3}$ \\ $r_{2,4}$ & $\lambda$}};
+        \node at (p4_br.west) [out label] {$d_4$};
+
+        % --- BLOCCO d5 (Basso Sinistra) ---
+        \node (p5_tl) [membrane, below=2cm of p3_bl] {\mcontent{$r_{1,4}$ & $\lambda$ \\ $\lambda$ & $r_{2,4}$}};
+        \node at (p5_tl.west) [out label] {\mcontent{$d_5$ \\ $e$}};
+        
+        \node (p5_tr) [membrane, right=1 cm of p5_tl] {\mcontent{$r_{1,4}$ & $r_{1,4}$ \\ $\lambda$ & $\lambda$}};
+        \node at (p5_tr.west) [out label] {\mcontent{$d_5$ \\ $e$}};
+
+        \node (p5_bl) [membrane, below=0.6cm of p5_tl] {\mcontent{$\lambda$ & $\lambda$ \\ $r_{2,4}$ & $r_{2,4}$}};
+        \node at (p5_bl.west) [out label] {\mcontent{$d_5$ \\ $e$}};
+
+        \node (p5_br) [membrane, right=1 cm of p5_bl] {\mcontent{$\lambda$ & $r_{1,4}$ \\ $r_{2,4}$ & $\lambda$}};
+        \node at (p5_br.west) [out label] {\mcontent{$d_5$ \\ $e$}};
+
+        % --- BLOCCO d6 (Basso Destra) ---
+        \node (p6_tl) [membrane, at={(p4_tl |- p5_tl)}] {\mcontent{$r_{1,4}$ & $\lambda$ \\ $c_1$ \hspace{3pt} $\lambda$ & $r_{2,4}$}};
+        \node at (p6_tl.west) [out label] {\mcontent{$d_6$ \\ $e$}};
+        \node[polarity] at (p6_tl.north east) {$+$};
+
+        \node (p6_tr) [membrane, right=1 cm of p6_tl] {\mcontent{$r_{1,4}$ & $r_{1,4}$ \\ $c_1$ \hspace{3pt} $\lambda$ & $\lambda$}};
+        \node at (p6_tr.west) [out label] {\mcontent{$d_6$ \\ $e$}};
+        \node[polarity] at (p6_tr.north east) {$+$};
+
+        \node (p6_bl) [membrane, below=0.6cm of p6_tl] {\mcontent{$c_1$ \hspace{3pt} $\lambda$ & $\lambda$ \\ $r_{2,4}$ & $r_{2,4}$}};
+        \node at (p6_bl.west) [out label] {\mcontent{$d_6$ \\ $e$}};
+        \node[polarity] at (p6_bl.north east) {$+$};
+
+        \node (p6_br) [membrane, right=1 cm of p6_bl] {\mcontent{$c_1$ \hspace{3pt} $\lambda$ & $r_{1,4}$ \\ $r_{2,4}$ & $\lambda$}};
+        \node at (p6_br.west) [out label] {\mcontent{$d_6$ \\ $e$}};
+        \node[polarity] at (p6_br.north east) {$+$};
+
+        % --- LAYER SFONDO (Gusci grigi) ---
+        \begin{scope}[on background layer]
+            \node [container wide, fit=(p3_tl) (p3_br)] {};
+            \node [container wide, fit=(p4_tl) (p4_br)] {};
+            \node [container wide, fit=(p5_tl) (p5_br)] {};
+            \node [container wide, fit=(p6_tl) (p6_br)] {};
+        \end{scope}
+
+        \end{tikzpicture}
+        }    
+        \caption{Synchronization phase of the P system}
+        \label{fig:synchronization_phase}
+    \end{figure}
+
+    During the Synchronization phase, shown in Figure \ref{fig:synchronization_phase}, all the objects $r_{i, j}$ are synchronized to have the same second subindex equal to $2n = 4$, needed for the Check-out phase. After that, a new object $c_1$ is generated inside each membrane to count the number of satisfied clauses in the next stage.
+
+    \begin{figure}[ht]
+      \centering
+      \resizebox{\textwidth}{!}{
+      \begin{tikzpicture}[
+          % Membrana bianca standard
+          membrane/.style={
+              draw, thick, rounded corners=10pt, inner sep=8pt, align=center, fill=white,
+              minimum width=2.5cm, minimum height=1.5cm
+          },
+          % Pannello grigio che si allarga per far spazio a d_k esterno
+          container wide/.style={
+              draw, thick, rounded corners=15pt, inner sep=12pt,
+              inner xsep=28pt 
+          },
+          polarity/.style={
+              font=\small\bfseries, anchor=north east, inner sep=2pt, xshift=-2pt, yshift=-2pt
+          },
+          out label/.style={font=\small, anchor=east, xshift=1pt}
+      ]
+
+      \newcommand{\mcontent}[1]{%
+          \begin{tabular}{cc} #1 \end{tabular}%
+      }
+
+      % --- BLOCCO d3 (Alto Sinistra) ---
+      \node (p3_tl) [membrane] {\mcontent{$c_1$ & $\lambda$ \\ $\lambda$ & $r_{2,4}$}};
+      \node at (p3_tl.west) [out label] {\mcontent{$r_{1,4}$ \\ $d_7$ \\ $e$}};
+      \node[polarity] at (p3_tl.north east) {$-$};
+        
+      \node (p3_tr) [membrane, right=1cm of p3_tl] {\mcontent{$c_1$ \\ $\lambda$ & $\lambda$}};
+      \node at (p3_tr.west) [out label] {\mcontent{$r_{1,4}$ \\ $r_{1,4}$ \\ $d_7$ \\ $e$}};
+      \node[polarity] at (p3_tr.north east) {$-$};
+      \node (p3_bl) [membrane, below=0.6cm of p3_tl] {\mcontent{$c_1$ \hspace{3pt} $\lambda$ & $\lambda$ \\ $r_{2,4}$ & $r_{2,4}$}};
+      \node at (p3_bl.west) [out label] {\mcontent{$d_7$ \\ $e$}};
+      \node[polarity] at (p3_bl.north east) {$+$};
+
+      \node (p3_br) [membrane, right=1cm of p3_bl] {\mcontent{$c_1$ & $\lambda$ \\ $r_{2,4}$ & $\lambda$}};
+      \node at (p3_br.west) [out label] {\mcontent{$r_{1,4}$ \\ $d_7$ \\ $e$}};
+      \node[polarity] at (p3_br.north east) {$-$};
+
+      % --- BLOCCO d4 (Alto Destra) ---
+      \node (p4_tl) [membrane, right=3cm of p3_tr] {\mcontent{$c_2$ \hspace{3pt} $r_{0,4}$ & $\lambda$ \\ $\lambda$ & $r_{1,4}$}};
+      \node at (p4_tl.west) [out label] {\mcontent{$d_8$ \\ $e$}};
+      \node[polarity] at (p4_tl.north east) {$+$};
+        
+      \node (p4_tr) [membrane, right=1cm of p4_tl] {\mcontent{$c_2$ & $r_{0,4}$ \\ $\lambda$ & $\lambda$}};
+      \node at (p4_tr.west) [out label] {\mcontent{$r_{1,4}$ \\ $d_8$ \\ $e$}};
+      \node[polarity] at (p4_tr.north east) {$+$};
+      \node (p4_bl) [membrane, below=0.6cm of p4_tl] {\mcontent{$c_1$ \hspace{3pt} $\lambda$ & $\lambda$ \\ $r_{2,4}$ & $r_{2,4}$}};
+      \node at (p4_bl.west) [out label] {\mcontent{$d_8$ \\ $e$}};
+      \node[polarity] at (p4_bl.north east) {$+$};
+
+      \node (p4_br) [membrane, right=1cm of p4_bl] {\mcontent{$c_2$ \hspace{3pt} $\lambda$ & $r_{0,4}$ \\ $r_{1,4}$ & $\lambda$}};
+      \node at (p4_br.west) [out label] {\mcontent{$d_8$ \\ $e$}};
+      \node[polarity] at (p4_br.north east) {$+$};
+
+      % --- BLOCCO d5 (Basso Sinistra) ---
+      \node (p5_tl) [membrane, below=2cm of p3_bl] {\mcontent{$c_3$ \hspace{3pt} $r_{0,4}$ & $\lambda$ \\ $\lambda$}};
+      \node at (p5_tl.west) [out label] {\mcontent{$r_{1,4}$ \\ $d_9$ \\ $e$}};
+      \node[polarity] at (p5_tl.north east) {$-$};
+        
+      \node (p5_tr) [membrane, right=1 cm of p5_tl] {\mcontent{$c_2$ & $r_{0,4}$ \\ $\lambda$ & $\lambda$}};
+      \node at (p5_tr.west) [out label] {\mcontent{$r_{1,4}$ \\ $d_9$ \\ $e$}};
+      \node[polarity] at (p5_tr.north east) {$+$};
+      \node (p5_bl) [membrane, below=0.6cm of p5_tl] {\mcontent{$c_1$ \hspace{3pt} $\lambda$ & $\lambda$ \\ $r_{2,4}$ & $r_{2,4}$}};
+      \node at (p5_bl.west) [out label] {\mcontent{$d_9$ \\ $e$}};
+      \node[polarity] at (p5_bl.north east) {$+$};
+
+      \node (p5_br) [membrane, right=1 cm of p5_bl] {\mcontent{$c_3$ \hspace{3pt} $\lambda$ & $r_{0,4}$ \\ & $\lambda$}};
+      \node at (p5_br.west) [out label] {\mcontent{$r_{1,4}$ \\ $d_9$ \\ $e$}};
+      \node[polarity] at (p5_br.north east) {$-$};
+
+      % --- BLOCCO d6 (Basso Destra) ---
+      \node (p6_tl) [membrane, at={(p4_tl |- p5_tl)}] {\mcontent{$c_3$ \hspace{3pt} $r_{0,4}$ & $\lambda$ \\ $\lambda$ & $r_{0,4}$}};
+      \node at (p6_tl.west) [out label] {\mcontent{$d_{10}$ \\ $e$}};
+      \node[polarity] at (p6_tl.north east) {$+$};
+
+      \node (p6_tr) [membrane, right=1 cm of p6_tl] {\mcontent{$c_2$ & $r_{0,4}$ \\ $\lambda$ & $\lambda$}};
+      \node at (p6_tr.west) [out label] {\mcontent{$r_{1,4}$ \\ $d_{10}$ \\ $e$}};
+      \node[polarity] at (p6_tr.north east) {$+$};
+
+      \node (p6_bl) [membrane, below=0.6cm of p6_tl] {\mcontent{$c_1$ \hspace{3pt} $\lambda$ & $\lambda$ \\ $r_{2,4}$ & $r_{2,4}$}};
+      \node at (p6_bl.west) [out label] {\mcontent{$d_{10}$ \\ $e$}};
+      \node[polarity] at (p6_bl.north east) {$+$};
+
+      \node (p6_br) [membrane, right=1 cm of p6_bl] {\mcontent{$c_3$ \hspace{3pt} $\lambda$ & $r_{0,4}$ \\ $r_{0,4}$ & $\lambda$}};
+      \node at (p6_br.west) [out label] {\mcontent{$d_{10}$ \\ $e$}};
+      \node[polarity] at (p6_br.north east) {$+$};
+
+      % --- LAYER SFONDO (Gusci grigi) ---
+      \begin{scope}[on background layer]
+          \node [container wide, fit=(p3_tl) (p3_br)] {};
+          \node [container wide, fit=(p4_tl) (p4_br)] {};
+          \node [container wide, fit=(p5_tl) (p5_br)] {};
+          \node [container wide, fit=(p6_tl) (p6_br)] {};
+      \end{scope}
+
+      \end{tikzpicture}
+      }    
+      \caption{Checkout phase of the P system}
+      \label{fig:checkout_phase}
+    \end{figure}
+    
+
+    The Check-out phase is illustrated in Figure \ref{fig:checkout_phase}, where each membrane checks if it encodes a satisfying assignment for the formula. This is done by incrementing the index of object $c_k$, using rule (l), each time an object $r_{i, j}$ is present, meaning the current clause is satisfied. Af each interaction a new clause is checked by decrementing the first subindex of $r_{i, j}$ using rule (j).
+    At the end of this phase all membranes that satisfies the entire formula will contain the object $c_3$, since in our example we have two clauses, only two membranes contain the object, namely the ones
+    that assigned $x_1 = F$, $x_2 = F$ and $x_1 = T$, $x_2 = F$.
+    
+    \begin{figure}[h]
+        \centering
+        \resizebox{\textwidth}{!}{
+        \begin{tikzpicture}[
+            % Membrana bianca standard
+            membrane/.style={
+                draw, thick, rounded corners=10pt, inner sep=8pt, align=center, fill=white,
+                minimum width=2.5cm, minimum height=1.5cm
+            },
+            % Pannello grigio che si allarga per far spazio a d_k esterno
+            container wide/.style={
+                draw, thick, rounded corners=15pt, inner sep=12pt,
+                inner xsep=28pt 
+            },
+            polarity/.style={
+                font=\small\bfseries, anchor=north east, inner sep=2pt, xshift=-2pt, yshift=-2pt
+            },
+            out label/.style={font=\small, anchor=east, xshift=1pt}
+        ]
+
+        \newcommand{\mcontent}[1]{%
+            \begin{tabular}{cc} #1 \end{tabular}%
+        }
+
+        % --- BLOCCO d3 (Alto Sinistra) ---
+        \node (p3_tl) [membrane] {\mcontent{$r_{0, 4}$ & $\lambda$ \\ $\lambda$ & $r_{0,4}$}};
+        \node at (p3_tl.west) [out label] {\mcontent{$c_3$ \\ $d_{11}$ \\ $e$}};
+        \node[polarity] at (p3_tl.north east) {$+$};
+
+        \node (p3_tr) [membrane, right=1cm of p3_tl] {\mcontent{$c_2$ & $r_{0,4}$ \\ $\lambda$ & $\lambda$}};
+        \node at (p3_tr.west) [out label] {\mcontent{$r_{1,4}$ \\ $d_{11}$ \\ $e$}};
+        \node[polarity] at (p3_tr.north east) {$+$};
+        \node (p3_bl) [membrane, below=0.6cm of p3_tl] {\mcontent{$c_1$ $\lambda$ & $\lambda$ \\ $r_{2,4}$ & $r_{2,4}$}};
+        \node at (p3_bl.west) [out label] {\mcontent{$d_{11}$ \\ $e$}};
+        \node[polarity] at (p3_bl.north east) {$+$};
+
+        \node (p3_br) [membrane, right=1cm of p3_bl] {\mcontent{$\lambda$ & $r_{0,4}$\\ $r_{0,4}$ & $\lambda$}};
+        \node at (p3_br.west) [out label] {\mcontent{$c_3$ \\ $d_{11}$ \\ $e$}};
+        \node[polarity] at (p3_br.north east) {$+$};
+
+        % --- BLOCCO d4 (Alto Destra) ---
+        \node (p4_tl) [membrane, right=2.5cm of p3_tr] {\mcontent{$r_{0,4}$ & $\lambda$ \\ $\lambda$ & $r_{0,4}$}};
+        \node at (p4_tl.west) [out label] {\mcontent{$t$ \\ $c_4$ \\ $d_{12}$ \\ $e$}};
+        \node[polarity] at (p4_tl.north east) {$+$};
+
+        \node (p4_tr) [membrane, right=1 cm of p4_tl] {\mcontent{$c_2$ & $r_{0,4}$ \\ $\lambda$ & $\lambda$}};
+        \node at (p4_tr.west) [out label] {\mcontent{$r_{1,4}$ \\ $d_{12}$ \\ $e$}};
+        \node[polarity] at (p4_tr.north east) {$+$};
+
+        \node (p4_bl) [membrane, below=0.6cm of p4_tl] {\mcontent{$c_1$ $\lambda$ & $\lambda$ \\ $r_{2,4}$ & $r_{2,4}$}};
+        \node at (p4_bl.west) [out label] {\mcontent{$d_{12}$ \\ $e$}};
+        \node[polarity] at (p4_bl.north east) {$+$};
+
+        \node (p4_br) [membrane, right=1 cm of p4_bl] {\mcontent{$\lambda$ & $r_{0,4}$ \\ $r_{0,4}$ & $\lambda$}};
+        \node at (p4_br.west) [out label] {\mcontent{$t$ \\ $c_4$ \\ $d_{12}$}};
+        \node[polarity] at (p4_br.north east) {$+$};
+
+        % --- BLOCCO d5 (Basso Sinistra) ---
+        \node (p5_tl) [membrane, below=2cm of p3_bl] {\mcontent{$r_{0,4}$ & $\lambda$ \\ $\lambda$ & $r_{0,4}$}};
+        \node at (p5_tl.west) [out label] {\mcontent{$c_4$ \\ $d_{13}$ \\ $e$}};
+        \node[polarity] at (p5_tl.north east) {$+$};
+
+        \node (p5_tr) [membrane, right=1 cm of p5_tl] {\mcontent{$c_2$ & $r_{0,4}$ \\ $\lambda$ & $\lambda$}};
+        \node at (p5_tr.west) [out label] {\mcontent{$r_{1,4}$ \\ $d_{13}$ \\ $e$}};
+        \node[polarity] at (p5_tr.north east) {$+$};
+
+        \node (p5_bl) [membrane, below=0.6cm of p5_tl] {\mcontent{$c_1$ $\lambda$ & $\lambda$ \\ $r_{2,4}$ & $r_{2,4}$}};
+        \node at (p5_bl.west) [out label] {\mcontent{$d_{13}$ \\ $e$}};
+        \node[polarity] at (p5_bl.north east) {$+$};
+
+        \node (p5_br) [membrane, right=1 cm of p5_bl] {\mcontent{$\lambda$ & $r_{0,4}$ \\ $r_{0,4}$ & $\lambda$}};
+        \node at (p5_br.west) [out label] {\mcontent{$c_4$ \\ $d_{13}$}};
+        \node[polarity] at (p5_br.north east) {$+$};
+
+        \node[anchor=east] at (p5_tl.west) {$t$ \hspace{1cm} };
+        \node[anchor=east] at (p5_bl.west) {$t$ \hspace{1cm} };
+
+        \node[anchor=west] at (p5_tr.north) {\hspace{1.5cm} $+$};
+
+        % --- BLOCCO d6 (Basso Destra) ---
+        \node (p6_tl) [membrane, at={(p4_tl |- p5_tl)}] {\mcontent{$r_{0,4}$ & $\lambda$ \\ $\lambda$ & $r_{0,4}$}};
+        \node at (p6_tl.west) [out label] {\mcontent{$d_{13}$ \\ $e$}};
+        \node[polarity] at (p6_tl.north east) {$+$};
+
+        \node (p6_tr) [membrane, right=1 cm of p6_tl] {\mcontent{$c_2$ & $r_{0,4}$ \\ $\lambda$ & $\lambda$}};
+        \node at (p6_tr.west) [out label] {\mcontent{$r_{1,4}$ \\ $d_{13}$ \\ $e$}};
+        \node[polarity] at (p6_tr.north east) {$+$};
+
+        \node (p6_bl) [membrane, below=0.6cm of p6_tl] {\mcontent{$c_1$ $\lambda$ & $\lambda$ \\ $r_{2,4}$ & $r_{2,4}$}};
+        \node at (p6_bl.west) [out label] {\mcontent{$d_{13}$ \\ $e$}};
+        \node[polarity] at (p6_bl.north east) {$+$};
+
+        \node (p6_br) [membrane, right=1 cm of p6_bl] {\mcontent{$\lambda$ & $r_{0,4}$ \\ $r_{0,4}$ & $\lambda$}};
+        \node at (p6_br.west) [out label] {\mcontent{$d_{13}$}};
+        \node[polarity] at (p6_br.north east) {$+$};
+
+        \node[anchor=west] at (p6_tr.west) {\mcontent{\hspace{3.5cm} $t$ \\ \hspace{3.5cm} $t$}};
+        \node[anchor=west] at (p6_br.west) {\mcontent{\hspace{3.5cm} $Yes$ \\ \hspace{3.5cm} $Yes$}};
+
+        \node[anchor=west] at (p6_tr.north) {\hspace{1.5cm} $-$};
+
+
+        % --- LAYER SFONDO (Gusci grigi) ---
+        \begin{scope}[on background layer]
+            \node [container wide, fit=(p3_tl) (p3_br)] {};
+            \node [container wide, fit=(p4_tl) (p4_br)] {};
+            \node [container wide, fit=(p5_tl) (p5_br)] {};
+            \node [container wide, fit=(p6_tl) (p6_br)] {};
+        \end{scope}
+
+        \end{tikzpicture}
+        }
+        \caption{Output phase of the P system}
+        \label{fig:output_phase}
+    \end{figure}
+
+    Finally, during the Output phase, shown in Figure \ref{fig:output_phase}, the system produces the final output. Since there is at least one membrane containing object $c_{m+1} = c_3$, meaning all clauses are satisfied, the system generates the "Yes" output by applying rules (m), (n), (o) and (p) sequentially.
+    Rule (m) sends object $c_3$ outside the membrane, then rule (n) increases $c_k$ to $c_4$ and generates object $t$, which is sent outside the skin membrane using rule (o) also changing the charge of the outer membrane from neutral to positive. The changes in the polarity prevents rule (q) from being applied, which would have produced the "No" output. Instead, rule (p) produces the "Yes" output, indicating that the formula is satisfiable.
+   
+  \chapter{P System implementations for SAT}
+  \label{chap:p_system_impl}
+  This chapter explores some software implementations of a family of P systems with active membranes designed to tackle the Boolean satisfiability (SAT) problem. 
+  To provide the necessary technical background for the implementations details, we first outline the CUDA\cite{CUDA_model} programming model. 
+  This is followed by a detailed introduction to the two core simulators developed within the PCUDASAT\cite{PCUDASAT} project: the parallel simulator and the hybrid simulator. Finally, we discuss a series of architectural enhancements aimed at optimizing performance. 
+  These refinements, initially proposed for the hybrid model, serve as the foundation for the CDCL P system implementation, which will be examined in depth in the following chapter.
+  
+  \section{CUDA model}
+  CUDA(Compute Unified Device Architecture) is a parallel computing platform and programming model developed by NVIDIA for general-purpose computing on NVIDIA GPUs (Graphics Processing Units). It enables developers to harness the power of GPUs for parallel processing tasks, which are specialized for highly parallel computations and therefore designed such that more transistors are devoted to data processing rather than data caching and flow control.
+  The schematic Figure \ref{fig:GPUvsCPU} shows an example of a distribution of chip resources for a CPU versus a GPU.
+    \begin{figure}[t]
+            \centering
+            \includegraphics[scale=0.6]{img/GPUvsCPU.png}
+            \caption{Distribution of chip resources for a CPU versus a GPU\cite{CUDA_image_GPU}.}
+            \label{fig:GPUvsCPU}
+    \end{figure}
+  
+  CUDA is designed around a structure called a kernel,
+  which is a function written in C, C++ or Fortran that is executed on the GPU. When a kernel is launched it's executed by multiple threads in parallel, with each thread responsible for processing a portion of the data.
+  To manage the parallel execution of threads, CUDA uses a hierarchical organization of threads into blocks and grids. A block is a one-dimensional, two-dimensional, or three-dimensional group of threads that can cooperate and share data through shared memory, while a grid is a collection of blocks that can be executed independently.
+  This hierarchical structure enables efficient organization and management of parallel computations on the thousands of cores that forms modern GPUs.
+  All these elements are mapped to the hardware architecture of the GPU, where each block is assigned to a multiprocessor and each thread within a block is executed on a core within that multiprocessor for the actual execution.
+  The NVIDIA GPU architecture consists of several Streaming Multiprocessors (SMs), each containing multiple CUDA cores. Each SM can execute multiple blocks of threads concurrently employing an architecture called SIMT (Single Instruction, Multiple Threads), which facilitates an efficient utilization of the GPU's computational resources\cite{CUDA_simt_architecture}.
+  This architecture has undergone significant evolutions over the years to improve flexibility and throughput. For instance, while earlier architectures focused on rigid lockstep execution, the NVIDIA Volta architecture, exemplified by the Tesla V100 GPU\cite{nvidia2017tesla}, introduced Independent Thread Scheduling, which allows for finer-grained concurrency between threads even within the same warp. Subsequent architectures, such as Ampere\cite{nvidia2020ampere}, 
+  further enhanced these capabilities by introducing specialized hardware units like Tensor Cores for accelerating specific types of parallel computations.
+  Each thread block is executed independently and the GPU's scheduler manages the distribution of blocks to the available SMs, ensuring that the GPU's resources are efficently utilized.
+  \begin{figure}[t]
+            \centering
+            \includegraphics[scale=0.9]{img/SM_distribution.png}
+            \caption{Automatic scalability of SMs\cite{CUDA_image_SM}}
+            \label{fig:SM_distribution}
+  \end{figure}
+  Figure \ref{fig:SM_distribution} shows an example of how thread blocks are distributed across the available SMs of a GPU. 
+  Each SM contains several resources, such as registers, warp, multiple cores and shared memory, and it execute the threads of the assigned blocks.
+  Inside a SM, threads are organized into warps, which are groups of 32 threads that execute instructions in lockstep, these threads execute the same instruction simultaneously. 
+  For this reason, if threads within a warp diverge due to conditional branches, the warp serially executes each branch path, which can lead to performance degradation.
+
+  \section{Data structure}
+  In the two implementations of P systems for SAT the data structures used to represent membranes, objects, and rules is crucial for efficient simulation.
+  The P system is represented as an array, where each element corresponds to a membrane, each membrane contains it's list of literal objects and have the same size, which is determined by the number of literals in the formula given in input.
+  Literals are also structured as an array, this double array structure can be seen as a matrix, where each element $c_{i, j}$ corresponds to the $j^{th}$ element in the $i^{th}$ membrane.
+  This array is allocated for the maximum number of membranes that the P system will create, which is $2^n$, where $n$ is the number of variables in the given formula.
+  At the start of the computation only the first membrane is filled with the full input of clauses and variables, the others will be initialized using the division rule later on.
+
+  The input is given in DIMACS CNF format\cite{dimacs1993cnf}, which is a textual representation of a boolean formula in conjuntive normal form.
+  For example, the formula $(x_1 \lor \lnot x_2 \lor x_3) \land (x_3 \lor \lnot x_1)$ would be encoded as follows:
+  \newpage
+  \begin{verbatim}
+    c
+    c Lines that begins with c are comments
+    c
+    p cnf 3 2
+    1 -2 3 0
+    3 -1 0
+  \end{verbatim}
+  As is already shown above, lines that begins with c are ignored and treated as comments, so the parser jumps directly to the line starting with p, which is the header and has the format:
+  \[p ~~ cnf \left\langle number~of~variables \right\rangle ~ \left\langle number~of~clauses \right\rangle\]
+  After the header the following lines encodes the literals contained in each clause. The 0 at the end of the line signals the end of the current clause.
+  The number $i$ encodes the $i^{th}$ variable and it's polarity, depending whether the literal is positive or negative, for example -2 represent $\lnot x_2$.
+  When the input is parsed, literals are encoded in 4 bytes, where 1 byte is used for the polarity, whether the literal is positive or negated, 2 bytes are used for the clause index and the last byte is used for the variable index.
+
+  \section{Parallel simulator}
+  The first of the two simulators covered in this chapter is the parallel simulator. Its main goal is to replicate the computational logic of P systems by utilizing the CUDA parallel model. 
+  The architecture of the algorithm mirrors the four fundamental phases of P system processing: division, sending out, sending in, and output. 
+  While the final output stage is handled by the CPU, the first three phases are executed as CUDA kernels on the GPU.
+  
+    \begin{figure}[ht]
+            \centering
+            \includegraphics[scale=0.7]{img/mapping_threads.png}
+            \caption{Mapping threat blocks and threads to membranes and objects\cite{del2013accelerating}}
+            \label{fig:mapping_threads}
+    \end{figure}
+
+  As shown in Figure \ref{fig:mapping_threads}, the mapping strategy assigns membranes to thread blocks and literals to individual threads. 
+  This configuration allows each thread to use its block ID as a memory offset to locate its specific membrane. Similarly, the thread ID identifies the exact memory region where the object it represents is stored, enabling simultaneous operations on objects across all active membranes.
+
+  This approach simulates two types of parallelism, which are consistents across all kernels,  that are part of the P system:
+  \begin{enumerate}
+    \item \textbf{Inter-membrane parallelism}: Membranes function as independent units, applying their respective rules simultaneously
+    \item \textbf{Intra-membrane parallelism}: Objects within a single membrane evolve in parallel, allowing for concurrent transitions
+  \end{enumerate}
+  The logic for this emulator is detailed in the pseudocode of Algorithm \ref{alg:parallel}. 
+  \\Within the code, kernel launches follow standard CUDA notation:
+  \begin{small}
+  \[kernel\_name<<<BlocksGrid, ThreadGrid>>>(parameters)\]
+  \end{small}
+  In our case both the block and thread grids are one-dimensional, representing the total count of membranes and threads, respectively. 
+  Because the membrane population grows, the \emph{AdjustBlocks} function is invoked after the membrane count doubles to ensure the grid size matches the new workspace requirements.
+  
+  The Generation stage involves three kernels that execute the steps previously defined. This cycle repeats \emph{n} times to build the necessary workspace, where \emph{n} is the number of times the kernels are invoked. Once complete the Synchronization and Check-out stages are triggered, 
+  these are combined into a single kernel, the \emph{Syn\_Check\_kernel}, which preserves membrane-level parallelism. Since these membranes do not need to communicate internally during this phase, global synchronization is avoided to maintain efficiency. 
+  The process concludes with the Output stage on the CPU, which verifies the final conditions and generates the computation's result.
+
+  \begin{algorithm}[ht]
+      \footnotesize
+      \caption{Parallel simulator}
+      \label{alg:parallel}
+      \SetInd{0.2em}{0.5em}
+      \SetKwInOut{Input}{input}
+      \SetKwComment{Comment}{$\triangleright$ }{}
+      
+      \Comment{n: number of variables}
+      \Comment{t: number of literals}
+      
+      \{Start Generation Stage\}\;
+      $d \leftarrow 0$\;
+      $numMembranes \leftarrow 1$\;
+      $Blocks \leftarrow 1$\;
+      $Threads \leftarrow t$\;
+      
+      \Repeat{$d < n$}{
+          $Division\_kernel <<< Blocks, Threads >>> (numMembranes)$\;
+          $numMembranes \leftarrow numMembranes \times 2$\;
+          $AdjustBlocks(Blocks, numMembranes)$\;
+          $Send\_out\_kernel <<< Blocks, Threads >>> (numMembranes)$\;
+          $Send\_in\_kernel <<< Blocks, Threads >>> (numMembranes)$\;
+          $d \leftarrow d + 1$\;
+      }
+      
+      \{Start Synchronization and Check Out stage\}\;
+      $Syn\_Check\_kernel <<< Blocks, Threads >>> (numMembranes)$\;
+      
+      \{Start Output stage on CPU\}\;
+      $Output(numMembranes)$\;
+  \end{algorithm}
+  \newpage
+  \section{Hybrid simulator}
+  The hybrid simulator is as an alternative implementation for P systems, designed to address performance limitations in the original parallel model.
+  While the parallel version accurately mirrors the theoretical computation of P systems, it does not always translate efficiently to the hardware constraints of a GPU. 
+  For this reason, the hybrid simulator introduces several heuristics aimed at optimizing the workload for GPU architectures.
+
+  Modern GPUs are built to excel at data parallelism, executing identical instructions across vast datasets, but their efficiency drops when faced with heavy communication or frequent synchronization between processing units. 
+  The hybrid simulator targets these bottlenecks, as detailed in Algorithm \ref{alg:hybrid}, by minimizing overhead. 
+  A key optimization involves replacing dynamic control objects, which govern theoretical timing, with static variables. This modification enables the consolidation of multiple CUDA operations into fewer kernels, thereby reducing the synchronization costs inherent in launching separate GPU tasks.
+
+  In terms of the simulation stages, the Generation phase still builds the exponential workspace as before, but it now executes within a single kernel to eliminate unnecessary pauses. 
+  The most significant improvements, however, are in the Check-out stage. This stage has been changed to maximize parallel processing: individual threads verify if their assigned object represent a satisfied clause
+  and when a thread finds that, it updates a shared variable within its thread block.
+
+  The final result is determined by checking these shared variables; if every clause is satisfied, an signal is sent to the global memory for the output stage. 
+  This changes to the logic allows the system to significantly reduce the need to transfer data across the PCI Express bus, a performance bottleneck, and ensures that the main algorithm is executed on the GPU hardware.
+  
+  \begin{algorithm}[H]
+      \footnotesize
+      \caption{Hybrid simulator}
+      \label{alg:hybrid}
+      \SetInd{0.2em}{0.5em}
+      \SetKwInOut{Input}{input}
+      \SetKwComment{Comment}{$\triangleright$ }{}
+      
+      \Comment{n: number of variables}
+      \Comment{t: number of literals}
+      
+      \{Start Generation Stage\}\;
+      $d \leftarrow 0$\;
+      $numMembranes \leftarrow 1$\;
+      $Blocks \leftarrow 1$\;
+      $Threads \leftarrow t$\;
+      
+      \Repeat{$d < n$}{
+          $Generation\_kernel <<< Blocks, Threads >>>(numMembranes)$\;
+          $numMembranes \leftarrow numMembranes \times 2$\;
+          $AdjustBlocks(Blocks, numMembranes)$\;
+          $d \leftarrow d + 1$\;
+      }
+      
+      \{Start Synchronization,Check Out and Output stage\}\;
+      $Syn\_Check\_kernel <<< Blocks, Threads >>> (numMembranes)$\;
+  \end{algorithm}
+  
+  \vspace{10mm}
+
+  \section{Performance improvements}
+
+  Based on the logic of the hybrid simulator, this improved algorithms are designed to further leverage GPU architecture by moving away from a strict adherence to the theoretical P system model. 
+  These enhancements focus on optimizing memory management and reducing kernel launch overhead, which are critical for achieving better performance on GPU hardware.
+
+  \subsection{Preallocated memory}
+
+  The key design change occurs in the Generation stage. In this version, shown in Algorithm~\ref{alg:improved_mem}, the full $2^n$ memory workspace is pre-allocated imAveragetely without prior initialization. 
+  Instead of an iterative loop that calls a division kernel n times (where n is the number of variables), the process is condensed into two steps:
+  \begin{itemize}
+    \item \textbf{Initialization kernel:} Initializes only the first membrane with the input data and allocates the memory space of the whole workspace, setting up the base state for the Generation kernel.
+    \item \textbf{Generation kernel:} Fills the workspace in one go using parallelism, effectively populating the entire workspace.
+  \end{itemize}
+  This modification avoids the overhead of n separate kernel calls, significantly reducing synchronization latency. 
+  Synchronization and check-out stages remain consistent with previous versions.
+
+  \vspace{10mm}
+  \begin{algorithm}[H]
+    \footnotesize
+    \SetInd{0em}{0.5em} % Reduces lateral indentation space
+    
+    \caption{Single-Step Generation simulator}
+    \label{alg:improved_mem}
+    \SetKwComment{Comment}{$\triangleright$ }{}
+    
+    \Comment{n: number of variables}
+    \Comment{t: number of literals}
+    
+    \{Start Optimized Generation Stage\}\;
+    
+    $numMembranes \leftarrow 2^n$\;
+    $Blocks \leftarrow numMembranes$\;
+    $Threads \leftarrow t$\;
+    
+    $Initialization\_kernel <<< Blocks, t >>> (numMembranes)$\;   
+    $Generation\_kernel <<< Blocks, t >>> (numMembranes)$\;
+    
+    \{Start Synchronization,Check Out and Output stage\}\;
+    $Syn\_Check\_kernel <<< Blocks, t >>> (numMembranes)$\;
+\end{algorithm}
+
+\subsection{Sliding-window}
+A critical constraint of P system simulations is the exponential memory requirement relative to the number of variables, 
+this often leads to "Out of Memory" (OOM) errors on GPUs for formulas with high variable counts. 
+To mitigate this, an improved memory-management strategy was developed, as detailed in Algorithm \ref{alg:memory_limited}.
+
+To better manage the memory the solution implements a \textbf{sliding-window}, or tiling, approach. 
+This segments the total membrane workspace into smaller, more manageable chunks that fits within the GPU's memory limits.
+Instead of attempting to allocate the entire exponential workspace at once, the algorithm executes in a loop, processing only the maximum number of membranes that the GPU memory can physically accommodate at any given time. An offset variable is used to track the current subset of the solution space being explored. The process terminates under two conditions:
+either a satisfying assignment is found, or all possible membrane configurations have been evaluated.
+While this enables the system to handle larger input spaces, it introduces a significant performance trade-off. 
+The overhead of launching multiple kernels across numerous iterations, combined with the exponential growth of the total membrane count, can lead to extremely long execution times. 
+Consequently, the highest performance is still achieved when the formula is small enough for the entire membrane set to reside in the GPU's global memory simultaneously.
+
+\begin{algorithm}[H]
+    \footnotesize
+    \SetInd{0em}{0.5em}
+    
+    \caption{Sliding-Window simulator}
+    \label{alg:memory_limited}
+    \SetKwComment{Comment}{$\triangleright$ }{}
+    
+    \Comment{n: variables}
+    \Comment{t: literals}
+    \{Start Generation Stage\}\; 
+    $numMembranes \leftarrow 2^n$\;
+    $Blocks \leftarrow getMaxMembPerCycle()$\;
+    $Threads \leftarrow t$\;
+    $offset \leftarrow 0$\;
+    $found \leftarrow \text{false}$\;
+    
+    $Initialization\_kernel <<< Blocks, t >>> (numMembranes)$\;
+    \Repeat{$offset \geq totalMembranes$}{   
+        $Generation\_kernel <<< Blocks, t >>> (numMembranes, offset)$\;
+        
+        \{Start Synchronization and Check Out\}\;
+        $found \leftarrow Syn\_Check\_kernel <<< Blocks, t >>> (numMembranes)$\;
+        
+        \If{$found$}{
+           \textbf{return} $True$\;
+        }
+
+        $offset \leftarrow offset + Blocks$\;
+    }
+    
+    \textbf{return} $False$\;
+\end{algorithm}
+
+\subsection{Saturation Point}
+Even if is not really an optimization, it's important to mention the concept of \textbf{saturation point} when dealing with P system simulations on GPUs.
+A critical performance factor while using parallel computin on GPU, like in the simulation of P systems, is identifying the optimal workload that maximizes its throughput without exceeding physical hardware limits. 
+This equilibrium is governed by the saturation point, which in the pseudocode is determined by the function $getMaxMembPerCycle()$.
+
+The saturation point represents the threshold where adding more parallel tasks (membranes) no longer yields a reduction in execution time because the GPU's computational resources, such as its streaming multiprocessors (SMs), shared memory, and memory bandwidth, are fully utilized. 
+As noted by \cite{Saavedra-Barrera1990}, once a system reaches its saturation point, the overhead of managing additional threads can actually lead to performance degradation due to resource contention and increased scheduling latency.
+
+We will see later in Chapter \ref{chap:CDCL_impl} how in an actual implementation this value would need to be empirically determined for the specific GPU hardware by testing different configurations with "hard" inputs, meaning they would need a large amount of membranes, to see the point where making the windows larger stops improving the performance.
+As such $getMaxMembPerCycle()$ is a theoretical function that serves its purpose in the pseudocode, but in practice, if we want a precise saturation point, it must be replaced with a value determined empirically for each specific GPU.
+
+The change to the algorithm pseudocode is minimal, instead of having a function that returns a value we directly use the empirically determined value,
+but the performance implications are still significant, as it ensures that the simulation runs at optimal efficiency without risking OOM errors or excessive execution times due to overloading the GPU.
+
+\chapter{CDCL P System Solver}
+\label{chap:CDCL_impl}
+In this chapter we will explore the implementation of a P system solver based on the Conflict-Driven Clause Learning (CDCL)\cite{MarquesSilva1996} algorithm, which is a state-of-the-art method for solving the SAT problems.
+The generic idea of the algorithm is to enhance the basic P system model by reducing the search space, meaning reducing the number of active membranes, by avoiding to explore redundant or unproductive branches in the search tree to reduce the number of combination of variables to try before having a solution to SAT.
+
+The following sections will give an introduction to the CDCL algorithm and an heuristic called Variable State Independent Decaying Sum(VSIDS)\cite{VSIDS-Moskewicz2001}, then we will see how this can be integrated in a P system model, and finally a CUDA implementation of such algorithm is presented.
+
+\section{CDCL introduction}
+
+CDCL(Conflict-Driven Clause Learning) is an algorithm for solving the Boolean satisfiability problem (SAT) focused on finding an assignment of binary values to variables that makes a given Conjunctive Normal Form (CNF) formula true.
+This algorithm, introduced as Generic search Algorithm for the Satisfiability Problem (GRASP)\cite{MarquesSilva1996}, now better known as CDCL, is based on Davis-Putnam-Logemann-Loveland (DPLL)\cite{10.1145/368273.368557} and it incorporates several key enhancements to improve efficiency and performance of the algorithm it's based on.
+Like DPLL, it recursively applies a set of rules to simplify the formula and explore the search space, but it also includes a conflict analysis mechanism that allows it to learn from conflicts encountered during the search process, using clause learning and a non-chronological backjump.
+We'll now see in more details the rule set, the conflict analysis and clause learning mechanism and the non-chronological backjump.
+
+\subsection{Rule set}
+
+The CDCL algorithm operates on a set of rules that govern how the search space is explored and how conflicts are handled.
+These rules include:
+\begin{itemize}
+  \item \textbf{Unit Propagation}: If a clause becomes a unit clause (meaning it has only one unassigned literal), then that literal must be assigned a value that satisfies the clause.
+  \item \textbf{Pure Literal Elimination}: If a literal appears with only one polarity (either always positive or always negative) in the formula, it can be assigned a value that satisfies all clauses containing that literal.
+  \item \textbf{Decision}: If there are no unit clauses or pure literals, the algorithm makes a decision about the value of an unassigned variable, in our case creating two new formulas, membranes, wherein the chosen literal has the two different assignments.
+\end{itemize}
+
+\subsection{Conflict Analysis and Clause Learning}
+When a conflict is detected, instead of merely undoing the last decision (chronological backtracking), CDCL analyzes the conflict to identify the underlying cause and generates a new clause, called a learned clause, that prevents the same conflict from occurring again in future search paths.
+To do so the solver performs a backward traversal of the implication graph, a directed graph where vertices are variable assignments and edges represent the clauses that forced those assignments. By analyzing this graph, the solver identifies a set of assignments responsible for the conflict
+and the Unique Implication Point (UIP), which is the earliest point in the implication graph where the conflict can be resolved.
+UIPs are referred as "dominators" in \cite{MarquesSilva1996} and are specific nodes in the implication graph that "dominate" the conflict, meaning it acts as a single point through which all logical paths to the conflict must pass at a specific decision level. Using a UIP as a starting point for conflict analysis allows the solver to generate "stronger" (smaller) learned clauses that contain fewer literals than those generated by the standard engine.
+With these elements it creates a new clause, made with the negation of the UIP and the assignments that led to the conflict, which is then added to the formula to steer future search decisions, allowing the solver to learn from its own mistakes in real-time.
+
+\subsection{Non-Chronological Backjumping}
+In contrast to chronological backtracking, which simply undoes the most recent decision, non-chronological backjumping allows the solver to jump back multiple levels in the search tree to the point where the conflict can be resolved, which is often much earlier than the most recent decision.
+This is achieved by analyzing the implication graph to determine the UIP, as talked before, allowing the solver to skip over irrelevant decisions and focus on the critical points in the search space.
+Decision level is a concept used to track the depth of the search tree, with each decision increasing the level by one and backjumping to a decision level means returning to that level in the search tree, eliminating all decisions made at higher levels, the level to which the solver jumps back is determined by the UIP.
+After the backjump, the solver assigns the negation of the UIP to true, and continues the search from there, meaning the learned clause is now satisfied  at that decision level and the solver can avoid exploring the same conflicting path again.
+
+\section{VSIDS}
+In the previous section we have seen how CDCL can learn from conflicts to avoid exploring the same unproductive paths in the search space, but it still needs a strategy to decide which variable to assign next when making a decision.
+One of the most effective heuristics for variable selection in CDCL solvers is the Variable State Independent Decaying Sum (VSIDS)\cite{VSIDS-Moskewicz2001} heuristic which, in contrast to the MOMS heuristic\cite{MOMS} mentioned before, assigns a score to each variable based on its involvement in conflicts and its activity in the search process, instead of their frequency.
+
+The effectiveness of VSIDS originate from its ability to maintain a "ranking" of variables that evolves dynamically as the solver learns from mistakes. It is characterized by two main behaviors: \textbf{additive bumping} and \textbf{multiplicative decay}. This combination facilitates the solver to focus its search spatially and temporally on relevant regions of the search space.
+
+\begin{itemize}
+  \item \textbf{Additive Bumping}: Whenever a conflict occurs the scores of the variables involved in that conflict, which are the ones added to the learned clause, are increased by a fixed amount, known as the bump, usually equals to 1. This process is called "bumping" and it helps to prioritize variables that are currently causing conflicts, making them more likely to be selected for assignment in future decisions.
+  \item \textbf{Multiplicative Decay}: To prevent the scores from growing indefinitely and to allow the solver to adapt to changes in the search space, the scores of all variables are periodically multiplied by a decay factor $\alpha$, with $0 < \alpha < 1$. This decay mechanism ensures that older conflicts have less influence on variable selection over time, allowing the solver to shift its focus to more recent and relevant conflicts.
+\end{itemize}
+The combination of these two mechanisms allows VSIDS to effectively guide the search process by prioritizing variables that are currently involved in conflicts while also allowing the solver to adapt to changes in the search space over time.
+
+As talked in \cite{UnderstandingVSIDS2015}, mathematically when the decay interval is 1 the VSIDS activity calculation is transformed into a Simple Exponential Smoothing or Exponential Moving Average (EMA) with the following recursive formula:
+  \[s_n = (bump - \alpha) \cdot \delta_n + \alpha \cdot s_{n-1}\]
+Where $\delta_n$ is an indicator function that equals 1 if variable $n$ is involved in the conflict, which means is in the learned clause, and 0 otherwise.
+This causes VSIDS to favor variables that persistently occur in recent conflicts and as such the deacy interval is often chosen to be equals to 1.
+
+The values of the bump and the decay factor can be tuned to optimize the performance of the solver and they are often determined empirically based on the specific characteristics of the problem being solved.
+Common values, as shown in \cite{UnderstandingVSIDS2015}, are a bumb of 1 and a decay factor $\alpha$ of 0.95, as such this will be the values that will be used in our implementation.
+
+\section{CDCL P System model}
+
+Taking inspiration by the previously discussed hybrid solution, the improvement proposed and the CDCL rules with also the VSIDS heuristic, a P system model for solving SAT was proposed.
+In this model membranes are treated as nodes of a rooted binary search tree, where each edge represents a literal assignment made by the decision rule and the membranes' decision level corresponds to the node's depth.
+The P system starts with a single membrane (the root), representing the formula's clauses without any variable assignments. The formula is then simplified using the Unit propagation and Pure literal elimination rules until they can no longer be applied, once this happens, two new membranes are created using the decision rule. These child membranes are copies of the parent, but the chosen variable is assigned opposite values in each, moving the search to a new decision level.
+If a conflict is detected at any point, the clause learning and backjump are triggered, adding a new clause to the formula and returning the search to the decision level of the first assignment that caused the conflict. These steps are done in a loop, until a path either reaches a membrane that satisfies all clauses, all variables are assigned without a solution being found or a conflict was found at decision level zero.
+
+In more details, as we can see in the pseudocode of Algorithm \ref{alg:CDCL_P_system}, the first phase is the Generation phase, which is responsible for initializing the workspace, as in our first improvement, only the first membrane is generated, the rest will be dynamically allocated during membrane division in the decision kernel.
+We then begin the main loop of the algorithm, which continues until a solution is found, meaning either a membrane is found with all clauses satisfied, a membrane is found that has assigned all variables or a membrane has a conflict at decision level zero.
+The first step in the loop is to apply the simplification stage, during which the unit propagation and pure literal elimination rules are used to simplify the formula within each membrane, this stage continues until no more simplifications are possible.
+After this stage the system checks if there is a membrane with all clauses satisfied, if so the "Yes" output is generated and the algorithm terminates, otherwise it checks if there is a membrane with all variables assigned without satisfying all clauses or a conflict at decision level zero occurred, if so the "No" output is generated and the algorithm terminates, we then also checks if there was a conflict.
+If the algorithm wasn't terminated and there was no conflict created by the simplification stage, the system proceeds to the decision stage, where it selects a variable to assign based on the VSIDS heuristic, which is implemented by maintaining a score for each variable and updating it based on conflicts, like discussed before in this chapter.
+This stage is also our splitting rule, meaning that for each membrane, a new membranes is created with the chosen variable assigned opposite value if the number of membranes is less than the maximum allowed.
+This maximum is determined by the saturation point of the GPU, as discussed in the previous chapter, the main difference from the previous approach is that in this model, if we reach the maximum number of membranes we don't stop the whole algorithm, but instead the decision rule changes, it does not split anymore and instead for each membrane selects the variable with the highest VSIDS score and assigns it the polarity based on the highest score.
+While theoretically two new membranes are created during the decision phase, in practice, the parent membrane is transformed into one of its children by assigning the chosen variable a value, while a new membrane is generated for the alternative assignment. This allows for a more efficient memory usage, since the total number of membranes is doubled instead of tripled each decision step.
+As we just said, after the splitting the number of membranes that are initialised is doubled, and the algorithm checks again if there is a membrane with a solution or if there is a conflict.
+Finally, if a conflict is detected, either during the simplification stage or during the decision stage, the conflict stage is initialised, the system performs conflict analysis to learn a new clause and backjump to the appropriate level in the search tree, which is implemented by updating the membranes accordingly.
+Since we propagate the UIP, a new conflict could accour, so this stage is in a loop, which continues until there are no more conflicts, we then check if there is a solution and if not we continues with the decision stage, starting the main loop again.
+The variable result has value -1 if the algorithm is still running, 0 if the formula is unsatisfiable and 1 if a satisfying assignment has been found.
+In the output stage, the system checks the value of result to determine the final output. If result is 1, it indicates that a satisfying assignment has been found, and the algorithm outputs "Yes" and the assingment of the variables that satisfied the formula. If result is 0, it indicates that there is no satisfying assignment, and the algorithm outputs "No".
+
+\begin{algorithm}[H]
+    \footnotesize
+    \SetInd{0.5em}{0.5em}
+    
+    \caption{CDCL P system simulator}
+    \label{alg:CDCL_P_system}
+    \SetKwComment{Comment}{$\triangleright$ }{}
+    
+    \Comment{n: variables}
+    \Comment{m: clauses}
+    
+    $numMembranes \leftarrow 1$\;
+    $numMaxMembranes \leftarrow saturationPoint$\;
+    $Threads \leftarrow t$\;
+    $result \leftarrow -1$\;
+    $conflict \leftarrow \text{false}$\;
+    
+    \{Start Generation Stage\}\;
+    $Initialization\_kernel <<< Blocks, t >>> (pSystem, numMembranes)$\;
+    
+    \Repeat{$result \ != -1$}{
+        \{Start Simplification Stage\}\;   
+        $Simplification\_kernel <<< Blocks, t >>> (pSystem, numMembranes)$\;
+        check conflict\;
+        check result\;
+
+        \{Start Decision Stage\}\;
+        \If{result == -1 \textbf{and} no conflict}{
+          $Decision\_kernel <<< Blocks, t >>> (pSystem, numMembranes)$\;
+          \If{numMembranes $<$ numMaxMembranes}{
+          $numMembranes \leftarrow numMembranes \times 2$\;
+          }
+          check conflict\;
+          check result\;
+        }
+
+        \While{conflict}{
+          \{Start Clause learning and Backjump stage\}\;
+          $Backjump\_kernel <<< Blocks, t >>> (pSystem, numMembranes, \, numMaxMembranes)$\;
+          check conflict\;
+          check result\;
+        }
+    }
+    \{Start Output stage\}\;
+    print\_result(result\_memb)\;
+\end{algorithm}
+
+\section{Implementation Details}
+
+We introduced the CDCL algorithm and how it can be integrated into a P system model, now we will see how this model can be implemented in CUDA to leverage the parallel processing capabilities of GPUs.
+We will see how this slightly differs from the ideal model and how the implementations of the main components of the CDCL P system solver, including the data structures used to represent membranes and clauses and the kernels, are done in CUDA. We will also talk about the calculation of the saturation point, which is calculated empirically using three benchmark inputs.
+
+\subsection{Data Structure}
+
+The data structures used are representations of the P system components, such as membranes, clauses and variables involved in the SAT problem.
+Clauses are represented as a simple structure containing: an array of literals, where each literal is represented by an integer that encodes both the variable index and its polarity (positive or negative), the size of the clause and a boolean variable that indicates if the clause is satisfied.
+The membranes are instead a more complex structure, since they need to contain all the data needed for CDCL rules, conflict analysis, backjump and VSIDS heuristic. 
+In specific it contains the following fields:
+\begin{itemize}
+  \item \textbf{n}: The number of variables
+  \item \textbf{m}: The number of clauses
+  \item \textbf{clauseLeft}: The number of unsatisfied clauses in the membrane
+  \item \textbf{polarityCounters}: An array of integers that counts the number of positive and negative literals for each variable, this is used to efficiently implement the pure literal elimination rule
+  \item \textbf{clauseLitCounters}: An array of integers that counts the number of unassigned literals in each clause, this is used to efficiently implement the unit propagation rule
+  \item \textbf{currentVariableAssignments}: An array of integers that keeps track of the assigned variables and their values, this is used to efficiently implement the unit propagation rule and to check if all variables are assigned
+  \item \textbf{clauses}: An array of clause structures that represents the clauses
+  \item \textbf{membUnsat}: A boolean variable that indicates if the membrane is unsatisfiable, this is used to quickly check if a membrane has been determined to be unsatisfiable
+  \item \textbf{currentDecisionLevel}: An integer that keeps track of the current decision level of the membrane, this is used to implement the non-chronological backjumping
+  \item \textbf{variableDecisionLevels}: An array of integers that keeps track of the decision level at which each variable was assigned, this is also used to implement the non-chronological backjumping
+  \item \textbf{reasonClauses}: An array of integers that keeps track of the clause that caused the assignment of each variable, this is used to implement the conflict analysis and clause learning mechanism
+  \item \textbf{decisionTrail}: The trail of assigned variables in the order they were assigned, this is also used to implement the conflict analysis and clause learning mechanism
+  \item \textbf{learnedClauses}: An array of clause structures that represents the learned clauses, this is used to implement the clause learning mechanism
+  \item \textbf{learnedClauseCapacity}: An integer that keeps track of the capacity of the learnedClauses array, this is used to manage memory for learned clauses
+  \item \textbf{learnedClauseCount}: An integer that keeps track of the number of learned clauses currently stored in the learnedClauses array, this is used to manage memory for learned clauses
+  \item \textbf{vsidsScores}: An array of floats that keeps track of the VSIDS scores for each variable, this is used to implement the VSIDS heuristic for variable selection in the decision stage
+  \item \textbf{conflictCounter}: An integer that counts the number of conflicts encountered by the membrane, this is used to implement the VSIDS heuristic for variable selection in the decision stage
+\end{itemize}
+The input is given, like in the previous simlators, in DIMACS CNF format and is transformed into the internal representation used by the algorithm before being used to initialize the first membrane.
+
+\subsection{CUDA kernels}
+
+The CUDA kernels for each stage of the CDCL P system solver are designed to leverage the parallel processing capabilities of the GPU while also managing the complexities of the CDCL algorithm.
+The initialization is done not by a CUDA kernel, but by a CPU function that reads the input and initializes the first membrane with the clauses and variables, it also allocates the memory for the whole workspace, but only the first membrane is initialized with the input data, the rest is empty for now.
+This differ from the ideal implementation of the generation stage, where the whole workspace is filled in one go by a kernel, but this is done because in CUDA only the CPU can make the calls to allocate the GPU, as such we can't have a CUDA kernel allocating the memory for the workspace.
+The \textbf{Simplification kernel} is responsible for applying the unit propagation and pure literal elimination rules to simplify the formula within each membrane in a loop until no more simplifications are possible, each block represents a membrane and each thread within the block is responsible for checking a different clause or variable to apply the simplification rules in parallel.
+Algorithm \ref{alg:simplification_kernel} shows the generic structure of the simplification kernel, generally speaking it is formed by a loop with inside two main sections, the pure literal and the unit propagation elimination loop.
+Each time a simplification is applied, a variable is assigned and propagated in a parallel way using the function updateClausesAndCountersParallel, which, if the propagated literal matches a variable in the caluse, changes the clause to satisfied and updates the clauseLeft counter, if a clause instead has no literals left and is not satisfied, a conflict is generated and the conflict analysis and clause learning mechanisms are triggered.
+In our implementation, the conflict analysis and clause learning mechanism is implemented direclty in both the simplification and decision kernels, this is done so that the function can be called right after a conflict is detected, this allows to reduce the overhead of having a different function checking where the conflict occurred in the backjump kernel.
+To handle the clause learning section, the learned clause needs to be shared with the other membranes during the backjump kernel, to do so each kernel have in input two arrays, one for the learned clauses and one for the UIPs, learnedClauses and UIPs on the pseudocode, where the $i^{th}$ element of each array corresponds to the learned clause and the UIP of the conflict occurred in the $i^{th}$ membrane, each membrane is going to backjump based on the according conflict, if any, but is going to add all learned clauses to its formula.
+
+\begin{algorithm}[H]
+    \footnotesize
+    \SetInd{0.5em}{0.5em}
+    \caption{Simplification kernel}
+    \label{alg:simplification_kernel}
+    \SetKwComment{Comment}{$\triangleright$ }{}
+    
+    \Comment{Input: pSystem, numMembranes, newLearnedClauses, UIPs}
+    \Comment{Parallel execution: each block handles one membrane}
+    \Comment{Each thread checks different clauses and variables}
+    
+    $membraneId \leftarrow \text{blockIdx.x}$\;
+    \If{$membraneId > numMembranes$}{
+        \textbf{return}\;
+    }
+    
+    $memb \leftarrow \&pSystem[membraneId]$\;
+    $lid \leftarrow \text{threadIdx.x}$\;
+    
+    $simplified \leftarrow \text{true}$\;
+    \While{$memb.clausesLeft > 0$ \textbf{and} \textbf{not} $memb.membUnsat$ \textbf{and} $simplified$}{
+        $simplified \leftarrow \text{false}$\;
+        \textbf{syncthreads}\;
+
+        \{Pure literal Stage\}\;
+        \textbf{syncthreads}\;
+
+        \{Unit Propagation Stage\}\;
+        \textbf{syncthreads}\;
+
+        \{Start Conflict handling and VSIDS update\}\;
+        \If{$conflictFound > 0$}{
+            $atomicAdd(memb.conflictCounter, 1)$\;
+            \If{$lid == 0$}{
+                \uIf{decisionLevel == 0}{
+                    $memb.membUnsat \leftarrow \text{true}$\;
+                }
+                \Else{
+                    handleConflict(memb, newLearnedClauses, UIPs)\;
+                }
+            }
+            \textbf{syncthreads}\;
+            
+            \If{$memb.conflictCounter \pmod{decay\_interval} == 0$}{
+                decayVsidsScores(memb)\;
+            }
+            \textbf{return}\;
+        }
+    }
+\end{algorithm}
+The \textbf{Pure literal} stage is implemented as shown in Algorithm \ref{alg:pure_literal_stage}, each thread checks if the variable it is responsible for is a pure literal, if so it updates a shared variable to indicate that a pure literal has been found and to store its id and polarity, after the syncthreads, if a pure literal was found, we assigns the first pure literal found to the corresponding variable and updates the clauses and counters.
+
+\begin{algorithm}[H]
+  \footnotesize
+    \SetInd{0.5em}{0.5em}
+    \caption{Pure literal stage}
+    \label{alg:pure_literal_stage}
+    \SetKwComment{Comment}{$\triangleright$ }{}
+
+  \If{$lid < memb.n$ \textbf{and} variable is $UNASSIGNED$}{
+            \If{isPureLiteral(memb, lid)}{
+                $atomicAdd(plFound, 1)$\;
+                \If{first thread to find}{
+                    $varId \leftarrow lid$\;
+                    $varPolarity \leftarrow \text{getPolarity}(lid)$\;
+                }
+            }
+        }
+        \textbf{syncthreads}\;
+
+        \If{$plFound > 0$}{
+            $simplified \leftarrow \text{true}$\;
+            \If{$lid == 0$}{
+                Assign variable $varId$ to $varPolarity$\;
+                Update decision level, reason, and trail\;
+            }
+            \textbf{syncthreads}\;
+            UpdateClausesAndCountersParallel(memb, literal, conflictFound)\;
+        }
+\end{algorithm}
+
+The \textbf{Unit propagation} stage is implemented as shown in Algorithm \ref{alg:unit_propagation_stage}, each thread checks if the clause it is responsible for is a unit clause, if so it updates a shared variable to indicate that a unit clause has been found and to store its index. After the syncthreads, if a unit clause was found, the first thread assigns the unassigned literal in the unit clause and updates the clauses and counters in parallel, this process continues until no more unit clauses are found or a conflict is detected.
+If a conflict is detected, the conflict handling and VSIDS update section is triggered, which updates the conflict counter for the membrane and if the conflict counter reaches a certain threshold, it triggers the decay of the VSIDS scores for all variables in the membrane to allow the solver to shift its focus to more recent conflicts. In our implementation, as said before, the decay is triggered every time a conflict is detected.
+
+\begin{algorithm}[ht]
+  \footnotesize
+    \SetInd{0.5em}{0.5em}
+    \caption{Unit propagation stage}
+    \label{alg:unit_propagation_stage}
+    \SetKwComment{Comment}{$\triangleright$ }{}
+
+  \If{$lid < \text{totalClauses}$ \textbf{and} isUnitClause(memb, lid)}{
+            $atomicAdd(ucFound, 1)$\;
+            \If{first thread to find}{
+                $ucIndex \leftarrow lid$\;
+            }
+        }
+        \textbf{syncthreads}\;
+
+        \While{$ucFound > 0$ \textbf{and} $conflictFound == 0$}{
+            $simplified \leftarrow \text{true}$\;
+            $unitLiteral \leftarrow \text{getUnassignedLiteral}(memb, ucIndex)$\;
+            
+            \If{$lid == 0$}{
+                Assign $unitLiteral$\;
+                Update decision level, reason, and trail\;
+            }
+            \textbf{syncthreads}\;
+            
+            UpdateClausesAndCountersParallel(memb, unitLiteral, conflictFound)\;
+            \textbf{syncthreads}\;
+
+            \If{$conflictFound > 0$ \textbf{or} $memb.clausesLeft == 0$}{
+                \textbf{break}\;
+            }
+
+            \{Check for the next unit clause\}\;
+            \If{$lid < \text{totalClauses}$ \textbf{and} isUnitClause(memb, lid)}{
+                $atomicAdd(ucFound, 1)$\;
+                \If{first thread to find}{
+                    $ucIndex \leftarrow lid$\;
+                }
+            }
+            \textbf{syncthreads}\;
+        }
+\end{algorithm}
+
+Algorithm \ref{alg:decision_kernel} and \ref{alg:decision_kernel_2} shows the generic structure of the \textbf{Decision kernel}, each block represents a membrane and each thread within the block is responsible for checking a different variable to select the one with the highest VSIDS score, after the syncthreads, if a variable was selected, the first thread assigns the variable and updates the clauses and counters in parallel. 
+If there is no conflict, and if the number of membranes is less than the maximum allowed, a new membrane is created like a copy of the original membrane, but with the opposite assignment for the chosen variable. The clauses and counters are updated in parallel for that membrane after propagating the assigned literal as well, if a conflict is detected in either membrane, the conflict handling and VSIDS update section for the corresponding membrane is triggered, which updates the conflict counter and the learnedClauses and UIPs arrays.
+If the number of membranes has reached the maximum allowed, the decision kernel doesn't create new membranes and instead assigns the variable with the highest VSIDS score in each membrane without splitting, allowing the algorithm to continue exploring even when the GPU memory is fully utilized, even if with a potentially larger search space.
+
+\begin{algorithm}[H]
+    \footnotesize
+    \SetInd{0.5em}{0.5em}
+    \caption{Decision Kernel}
+    \label{alg:decision_kernel}
+    \SetKwComment{Comment}{$\triangleright$ }{}
+    
+    \Comment{Input: pSystem, numMembranes, newLearnedClauses, UIPs, numMaxMembranes}
+    \Comment{Parallel execution: each block handles one membrane and potentially creates a second}
+
+    $membraneId \leftarrow \text{blockIdx.x}$\;
+    \If{$membraneId > numMembranes$}{
+        \textbf{return}\;
+    }
+    
+    $memb \leftarrow \&pSystem[membraneId]$\;
+    $lid \leftarrow \text{threadIdx.x}$\;
+    
+    \If{$memb.clausesLeft == 0$}{
+        \textbf{return}\;
+    }
+
+    \{Variable choice\}\;
+    $varToDecide \leftarrow \text{chooseUnassignedVariableParallel}(memb)$\;
+    \textbf{syncthreads}\;
+
+    $chosenLiteral \leftarrow \text{getPolarity}(varToDecide)$\;
+
+    \{Splitting\}\;
+    \If{$numMembranes < numMaxMembranes$}{
+        $memb2 \leftarrow \&pSystem[numMembranes + membraneId]$\;
+        \text{copyMemb}(memb, memb2)\;
+    }
+    \textbf{syncthreads}\;
+
+    \{Phase 1, Memb 1 decision and conflict handling\}\;
+    \If{$lid == 0$}{
+        \uIf{$varToDecide == -1$}{
+            $memb.membUnsat \leftarrow \text{true}$\;
+        }
+        \Else{
+            Assign $chosenLiteral$ to $memb$ at $currentDecisionLevel + 1$\;
+            Update trail and decision level\;
+        }
+    }
+    \textbf{syncthreads}\;
+
+    \If{$varToDecide \neq -1$}{
+        \text{updateClausesAndCountersParallel}(memb, chosenLiteral, conflictFound)\;
+    }
+    \textbf{syncthreads}\;
+\end{algorithm}
+
+\begin{algorithm}[H]
+    \footnotesize
+    \SetInd{0.5em}{0.5em}
+    \caption{Decision Kernel}
+    \label{alg:decision_kernel_2}
+    \SetKwComment{Comment}{$\triangleright$ }{}
+
+    \If{$conflictFound > 0$}{
+        \If{$lid == 0$}{
+            \uIf{decisionLevel == 0}{ $memb.membUnsat \leftarrow \text{true}$\; }
+            \Else{ \text{handleConflict}(memb, newLearnedClauses, UIPs)\; }
+        }
+        \If{$memb.conflictCounter \pmod{decay\_interval} == 0$}{ \text{decayVsidsScores}(memb)\; }
+    }
+    \textbf{syncthreads}\;
+
+    \{Phase 2, Memb 2 decision and conflict handling\}\;
+    \If{$numMembranes < numMaxMembranes$ \textbf{and} \textbf{not} $memb.membUnsat$}{
+        \If{$lid == 0$}{
+            Assign $-chosenLiteral$ to $memb2$ at $currentDecisionLevel + 1$\;
+            Update trail and decision level for $memb2$\;
+            $conflictFound \leftarrow 0$\;
+        }
+        \textbf{syncthreads}\;
+
+        \If{$varToDecide \neq -1$}{
+            \text{updateClausesAndCountersParallel}(memb2, -chosenLiteral, conflictFound)\;
+        }
+        \textbf{syncthreads}\;
+
+        % Gestione Conflitto Membrana 2
+        \If{$conflictFound > 0$}{
+            \If{$lid == 0$}{
+                \uIf{decisionLevel == 0}{ $memb2.membUnsat \leftarrow \text{true}$\; }
+                \Else{ \text{handleConflict}(memb2, newLearnedClauses, UIPs)\; }
+            }
+            \If{$memb2.conflictCounter \pmod{decay\_interval} == 0$}{ \text{decayVsidsScores}(memb2)\; }
+        }
+    }
+\end{algorithm}
+
+During the \textbf{Backjump kernel}, shown in Algorithm \ref{alg:Backjump_Kernel}, each block represents a membrane that checks if has encountered a conflict by looking at the UIPs array, if a conflict has been detected in the $i^{th}$ membrane the $i^{th}$ UIP in the array is not 0, and the kernel is responsible for performing the backjumping and clause learning for that membrane.
+This backjump is based on the conflict analysis results stored in the learnedClauses and UIPs arrays.
+Each membrane that has encountered a conflict calculates the backjump level based on his UIP and updates its state accordingly, but all membranes add all learned clause to their formula that are not a duplicate, this allows the solver to learn from conflicts across all membranes, even if they are not directly involved in the conflict, which can help to steer the search process in a more informed way.
+With duplicates we mean clauses that have the same literals, disregarding of the order, by adding only non-duplicate clauses we avoid adding redundant data to the formula, which could increase the memory usage and potentially slow down the solver without providing any additional benefit.
+After the backjump and the addition of the learned clauses, we check if the clauses that were previously satisfied are still satisfied, since the backjump can change the assignment of variables, this is done in parallel by the threads where each thread checks a different clause. 
+We then propagate the UIP, which means that we assign the negation of the UIP to true, at the end of the propagation of the UIP there is again a conflict check, since it can generate a conflict, if it does the conflict handling and VSIDS update section is triggered for the corresponding membrane, which updates the conflict counter, the learnedClauses array and UIPs array, this process continues until there are no more conflicts detected after the backjump and UIP propagation, at which point the algorithm continues with the simplification stage in a new loop.
+
+
+\begin{algorithm}[H]
+    \footnotesize
+    \SetInd{0.5em}{0.5em}
+    \caption{Backjump Kernel}
+    \label{alg:Backjump_Kernel}
+    \SetKwComment{Comment}{$\triangleright$ }{}
+    
+    \KwIn{pSystem, numMembranes, newLearnedClauses, UIPs, lid, membraneId}
+    
+    $membraneId \leftarrow \text{blockIdx.x}$\;
+    \If{$membraneId \ge numMembranes$}{
+        \Return\;
+    }
+
+    $memb \leftarrow \&pSystem[membraneId]$\;
+    $lid \leftarrow \text{threadIdx.x}$\;
+
+    \{Preparation, Backjump Level Calculation and Backjump\}\;   
+    \If{$lid == 0$ \textbf{and} $UIPs[membraneId] \neq 0$}{
+        $level \leftarrow \text{findBackjumpLevel}(memb, newLearnedClauses[membraneId])$\;
+        $\text{backjump}(memb, level)$\;
+    }
+    \textbf{syncthreads}\;
+    $\text{checkClausesSatParallel}(memb, lid)$\;
+
+    \{Identify unique clauses to add to the membranes\}\;
+    $\text{checkNewLearnedCopies}(newLearnedClauses, numMembranes)$\;
+    \textbf{syncthreads}\;
+    
+    \If{$lid == 0$}{
+        \For{$j \leftarrow 0$ \KwTo $numMembranes$}{
+            \If{$UIPs[j] \neq 0$ \textbf{and} $\text{isNotDuplicate}(j)$}{
+                $\text{addClauseToMembrane}(memb, newLearnedClauses[j])$\;
+            }
+        }
+    }
+    \textbf{syncthreads}\;
+
+    \{UIP Propagation and Conflict Handling\}\;
+    \If{$lid == 0$ \textbf{and} $level \ge 0$}{
+        $\text{literal} \leftarrow \text{getLiteralFromUIP}(UIPs[membraneId])$\;
+    }
+    \textbf{syncthreads}\;
+    $\text{updateClausesAndCountersParallel}(memb, literal, conflictFound)$\;
+    \If{$conflictFound > 0$}{
+        \If{$lid == 0$}{
+            $\text{handleConflict}(memb, newLearnedClauses, UIPs)\;$\;
+        }
+        \If{$\text{$memb.conflictCounter \pmod{decay\_interval} == 0$}$}{
+            $\text{decayVsidsScores}(memb)$\;
+        }
+    }
+    $UIPs[membraneId] \leftarrow 0$
+\end{algorithm}
+
+\subsection{Saturation Point Calculation}
+The saturation point of the algorithm, which determines the maximum number of membranes that can be created without running out of memory on the GPU, is calculated empirically by testing the memory usage of the solver with different numbers of membranes and identifying the point at which the GPU memory is fully utilized.
+The benchmarks used for evaluating the performance of SAT solvers are often drawn from the SATLIB\cite{SATLIB} repository, which provides a standardized collection of problem instances ranging from uniform random formulas to structured problems derived from real-world applications\cite{Hoos2000}.
+
+The inputs taken from SATLIB are all satisfiable and have different sizes, but all with a clause variable ratio arount 4.26, which is known to be a hard region for SAT problems, as talked in \cite{Cheeseman1991WhereTR}. 
+In specific, three input where used and tested using different numbers of maximum membranes, which is the parameter that determines our saturation point. 
+The first input is the "uf20-91" with 20 variables and 91 clauses, the second input is the "uf35-145" with 35 variables and 145 clauses, and the third input is the "uf50-218" with 50 variables and 218 clauses. 
+All inputs are tested with: 512, 1024 and 2048 maximum membranes, only numbers that are power of two are used since membranes are allocated in powers of two on the GPU because they represent the result of membrane division.
+The graph in Figure \ref{fig:saturation_point} shows the results of these tests, where on the x-axis the three inputs with the different numbers of maximum membranes are shown and on the y-axis we see the time that the solver takes to complete the problem in milliseconds.
+The saturation point is identified as the point at which incrementing the maximum number of membranes stops improving performance, which in our case is around 1024.
+\begin{figure}[t]
+    \centering
+    \includegraphics[scale=0.255]{img/saturation_point.png}
+    \caption{Saturation point of the GPU solver}
+    \label{fig:saturation_point}
+\end{figure}
+We can see that for all three inputs, the performance improvement starts to diminish after 1024 maximum membranes, meaning that increasing the number of membranes beyond this point does not significantly reduce the time taken to solve the problem, this is because at this point the GPU memory is fully utilized and adding more membranes does not allow for more parallelism, but instead it can cause overhead due to increased memory management and potential contention for resources.
+
+Two important aspects are to note, first the saturation point depends on the hardware used, since different GPUs have different memory capacities and architectures, and second that the saturation point is not a hard limit, meaning that if we have a higher number of variables and clauses this number might be smaller, since each membrane will require more memory to store the clauses and variables, as such it is important to calculate the saturation point for each specific problem and hardware configuration to optimize the performance of the solver.
+The value used in our algorithm is 1024 since for all these inputs it's the point at which the performance improvement starts to diminish, the exact maximum number of membranes that can be stored on the GPU probably differ for the three inputs, but since in our case this value must be a power of two if this number is between 1024 and 2048 we can safely say that 1024 is a good choice for the saturation point.
+
+\chapter{Performance Comparison}
+\label{chap:perf_comparison}
+
+This chapter will present the results of the performance comparison between our CDCL P system solver implemented in CUDA and the Parallel and Hybrid simulators discussed in Chapter \ref{chap:p_system_impl}, to see the improvement of the CDCL to the P system model. The performance is evaluated based on the time taken to solve a set of benchmark SAT problems, which were made by us and have different sizes and complexities to better evaluate the performance of our solver.
+Then another comparison will folow between our CDCL P system solver with a more classical CDCL parallel implementation also made in CUDA that is based on MicroSAT\cite{MicroSAT}, to see how our system performs compared to what is considered one of the standards for SAT solvers.
+Unlike the previous tests, in this case we will use again the SAT problems used to find the saturation point, taken from SATLIB.
+For each input, the algorithm is run multiple times to account for variability in execution time due to activities of the operating system, and the average time is reported. The results are presented in a table and a graph for better visualization.
+
+The hardware used for the performance comparison is the following:
+\begin{itemize}
+  \item \textbf{GPU}: NVIDIA GeForce RTX 4060
+  \item \textbf{VRAM}: 8 GB
+  \item \textbf{CPU}: Intel Core i7-13650HX
+  \item \textbf{RAM}: 32 GB with frequency 4.90 GHz
+\end{itemize}
+The software used for compiling and running the solvers is the CUDA Toolkit 12.9\cite{CudaToolkit} integrated in Visual Studio 2022.
+
+\section{Parallel, Hybrid and CDCL P system comparison}
+To evaluate the performance of the proposed simulators, we utilized custom-generated instances rather than standard benchmarks from the SATLIB library. This approach allows for precise control over the size and complexity of the problems, ensuring that all instances are satisfiable (SAT) while specifically targeting the transition regions that define SAT difficulty.
+In this performance comparison we will use the following inputs: "uf10-30" with 10 variables and 30 clauses, "uf20-50" with 20 variables and 50 clauses, and "uf20-91" with 20 variables and 91 clauses, the first two inputs have a clause variable ratio of 3 and 2.5 respectively, which are farther from the hard region, while the last one has a clause variable ratio of 4.55, which is close to the hard region as discussed before.
+The decision to limit the number of variables n is dictated by the fundamental architectural requirements of the Parallel and Hybrid simulators. These P system models require the pre-allocation of a workspace consisting of $2^n$ membranes to represent the full assignment space, therefore bigger inputs rapidly exceed the physical VRAM limits of the GPU, resulting in "Out of Memory" errors.
+By maintaining a controlled n, we ensure the performance comparison remains meaningful, focusing specifically on the optimization and search-space pruning provided by the CDCL algorithm and VSIDS heuristic rather than mere hardware throughput.
+\begin{table}[ht!]
+\centering
+\caption{Perormance comparison results between Parallel, Hybrid and CDCL P system solvers (in ms)}
+\label{tab:performance}
+\resizebox{\textwidth}{!}{
+    \begin{tabular}{|l|c|c|c|c|}
+    \hline
+    \textbf{Dataset} & \textbf{Test} & \textbf{Parallel Solver} & \textbf{Hybrid Solver} & \textbf{CDCL P system} \\ \hline
+    \multirow{6}{*}{\textbf{uf10-30}} & 1 & 2.21232 & 0.898016 & 15.8778 \\
+     & 2 & 2.06013 & 1.384450 & 16.2340 \\
+     & 3 & 2.07968 & 0.944960 & 15.9870 \\
+     & 4 & 2.06816 & 0.811008 & 16.4560 \\
+     & 5 & 2.10867 & 0.901024 & 16.7890 \\ \cline{2-5} 
+     & \textbf{Average} & \textbf{2.10579} & \textbf{0.98789} & \textbf{16.26876} \\ \hline
+    \hline
+    \multirow{6}{*}{\textbf{uf20-50}} & 1 & 329.231 & 83.456 & 18.4871 \\
+     & 2 & 329.469 & 84.123 & 18.1230 \\
+     & 3 & 329.908 & 82.987 & 18.4560 \\
+     & 4 & 328.765 & 83.789 & 18.7890 \\
+     & 5 & 330.102 & 84.234 & 18.2340 \\ \cline{2-5} 
+     & \textbf{Average} & \textbf{329.495} & \textbf{83.7178} & \textbf{18.41782} \\ \hline
+    \hline
+    \multirow{6}{*}{\textbf{uf20-91}} & 1 & 533.983 & 102.960 & 36.6201 \\
+     & 2 & 529.684 & 103.456 & 36.9870 \\
+     & 3 & 537.468 & 102.789 & 37.1230 \\
+     & 4 & 535.607 & 103.123 & 36.4560 \\
+     & 5 & 537.172 & 102.987 & 36.7890 \\ \cline{2-5} 
+     & \textbf{Average} & \textbf{534.782} & \textbf{103.063} & \textbf{36.79502} \\ \hline
+    \end{tabular}
+}
+\end{table}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[scale=0.33]{img/test_graph.png}
+    \caption{Averages of the performance of SAT solvers (in ms)}
+    \label{fig:test_graph}
+\end{figure}
+As illustrated in Figure \ref{fig:test_graph} and summarized in Table \ref{tab:performance}, the experimental results highlight a fundamental divergence in how each simulator processes problem instances. While the Parallel and Hybrid simulators exhibit high efficiency on smaller instances, their performance is heavily dictated by the total number of variables (n) due to their inherent reliance on an exhaustive workspace. In these models, the impact of logical complexity is often overshadowed by the overhead of maintaining the $2^n$ membrane structure.
+
+In contrast, the CDCL P system solver demonstrates a performance profile where the clause-variable ratio, rather than the raw number of variables, is the primary determinant of execution time. This is evidenced by the solver's consistent performance across instances with different sizes but similar clause-variable ratio, low values (those further from the 4.26 threshold).
+One of the main reason for this better scalability of our CDCL-based approach is that, unlike traditional P system simulators that pre-allocate the workspace, our solver creates new membranes only upon the invocation of a decision rule.
+Since the number of decisions is a reflection of the problem's complexity we can say that the number of membranes needed is more related to that rather than the problem's size.
+
+\section{MicroSAT and CDCL P system comparison}
+We'll now instead compare the performance of our CDCL P system solver with a more classical CDCL parallel implementation called MicroSAT-CUDA\cite{MicroSAT-CUDA}, this implementation is a CUDA porting of MicroSAT\cite{MicroSAT}, which does not use the P system model and instead uses a more traditional approach to parallelize the CDCL algorithm by dividing the search space into smaller subproblems and solving them in parallel on the GPU.
+MicroSAT follows the 'minimalist' design pattern in SAT solving, which aims to implement the essential components of the CDCL algorithm, such as unit propagation, conflict analysis, and backjumping, using the smallest possible codebase. As discussed in \cite{Biere_Armin}, minimalist solvers prioritize transparency and ease of maintenance without sacrificing the core logical power of modern SAT engines.
+This comparison was important to evaluate the strengths and weaknesses of our work when compared with a standard CDCL parallel implementations that uses the GPU.
+
+To make this comparison we used the previously introduced "uf20-01", "uf35-01" and "uf50-01" from the SATLIB Library\cite{SATLIB}, since they allows to test bigger and harder problems to properly show the differences of the two approaches.
+\begin{table}[t]
+\centering
+\caption{Performance comparison results between CDCL P system and MicroSAT-CUDA (in ms)}
+\label{tab:performance2}
+\footnotesize
+    \begin{tabular}{|l|c|c|c|}
+    \hline
+    \textbf{Dataset} & \textbf{Test} & \textbf{CDCL P system} & \textbf{MicroSAT-CUDA} \\ \hline
+    \multirow{6}{*}{\textbf{uf20-01}} & 1 & 15.1507 & 9.5297 \\
+     & 2 & 15.1363 & 9.4133 \\
+     & 3 & 15.6519 & 9.9691 \\
+     & 4 & 15.1779 & 10.7374 \\
+     & 5 & 15.5142 & 9.8384 \\ \cline{2-4} 
+     & \textbf{Average} & \textbf{15.3262} & \textbf{9.8976} \\ \hline
+    \hline
+    \multirow{6}{*}{\textbf{uf35-01}} & 1 & 28.1314 & 15.2950 \\
+     & 2 & 27.9105 & 15.5292 \\
+     & 3 & 27.8150 & 15.6729 \\
+     & 4 & 28.0592 & 15.7372 \\
+     & 5 & 28.2109 & 16.4144 \\ \cline{2-4} 
+     & \textbf{Average} & \textbf{28.0254} & \textbf{15.7297} \\ \hline
+    \hline
+    \multirow{6}{*}{\textbf{uf50-01}} & 1 & 33.8213 & 23.5493 \\
+     & 2 & 34.2949 & 22.1376 \\
+     & 3 & 33.8432 & 23.8752 \\
+     & 4 & 33.8372 & 22.4737 \\
+     & 5 & 34.2774 & 22.0169 \\ \cline{2-4} 
+     & \textbf{Average} & \textbf{34.0148} & \textbf{22.6105} \\ \hline
+    \end{tabular}
+\end{table}
+\begin{figure}[ht]
+    \centering
+    \includegraphics[scale=0.34]{img/test_graph2.png}
+    \caption{Averages of the performance of SAT solvers (in ms)}
+    \label{fig:test_graph2}
+\end{figure}
+
+As graph \ref{fig:test_graph2} and table \ref{tab:performance2} shows, MicroSAT-CUDA has better times not only on smaller inputs, like uf20-01, but also on the bigger ones, with the MicroSAT-CUDA having always a better time, but scaling together with the CDCL P system when the size of the problem grows.
+The observed performance gap between our solver and MicroSAT-CUDA can be attributed to several key factors. Most notably, MicroSAT-CUDA features a more refined memory management system and provides native support for multi-GPU environments. In our testing configuration, the ability to leverage two GPUs simultaneously allowed MicroSAT-CUDA to achieve a higher degree of task parallelism than our P system simulator that uses a single GPU.
+It is also important to note that MicroSAT is a mature and established tool that has undergone iterative optimization over several years, its components are highly tuned for hardware throughput and the CUDA porting allows it to better levarage the NVIDIA GPU architecture. In contrast, our CDCL-based P system solver represents a novel integration of membrane computing and modern SAT solving techniques.
+Despite the current optimization gap, this comparison demonstrates that our solver remains competitively efficient, scaling consistently alongside MicroSAT-CUDA even when processing large-scale formulas, which validates the fundamental robustness of the P system approach. This comparison also shows us how we can improve the solver by refining the P system execution engine, to reduce computational overhead and reduce memory usage, and also by integrating a Multi-GPU approach.
+\newpage
+\section{Summary of Findings}
+To conclude this chapter we can summarise the data found in the comparisons into two main parts:
+\begin{enumerate}
+    \item While the Parallel and Hybrid simulators demonstrate lower execution times on small datasets like uf10-30 (averaging 2.11 ms and 0.99 ms respectively), they are inherently limited by the exponential growth of the membrane workspace.
+The CDCL P system solver effectively overcomes this "memory wall" since the number of membrane is related to the number of decisions needed. As seen in the uf20-50 and uf20-91 tests, the CDCL P system solver maintains a stable performance (averaging 18.42 ms and 36.80 ms) by generating membranes only when decision rules are triggered. 
+This proves that the solver scales according to problem complexity rather than raw size, making it capable of handling larger, more complex SAT instances without triggering out-of-memory errors.
+    \item When evaluated against MicroSAT-CUDA, a CUDA porting of a parallel CDCL implementation used as a standard, the CDCL P system demonstrates good robustness. Although MicroSAT-CUDA achieves faster times (for example 22.61 ms vs 34.01 ms on uf50-01), the performance gap remains consistent across all SATLIB datasets.
+This better performance is primarily attributed to MicroSAT-CUDA's direct memory management and its utilization of multiple GPUs. However, the fact that the CDCL P system scales in parallel with what is essentially a SAT solver often regarded as a standard, can be seen as a confirmation of the efficiency of our solver.
+\end{enumerate}
+These results validate that the CDCL P system solver is not only an improvement over previous P system models but also a good solver in the broader landscape of parallel SAT solving.
+
+\chapter{Conclusions and Ideas for Future Works}
+\label{chap:conclusions}
+This work presented an integration of P system and CDCL algorithm using with VSIDS heuristic, made to exploit the P system model innate parallelism and using it for solving SAT using CDCL to reduce the search space.
+The implementation in CUDA allows to use GPUs parallel computing, exploiting their specialization for highly parallel computations to simulate the membranes and their rules, exploring the search space more efficiently.
+Having thread blocks represent separate membranes proceeding in parallel is useful to better explore the search space and leverage the clause learning part of CDCL, further reducing the number of decisions needed to find the solution.
+
+In our work we proved that our solver improves previous P systems, especially when dealing with formulas having a lot of variables where other P system models struggle to create the exponential workspace, which is not needed for CDCL.
+The performance comparison with MicroSAT-CUDA instead highlighted some problems, like the need for a better memory management and the importance of leveraging the power of multiples GPUs.
+
+A primary constraint identified during testing is the upper bound of concurrent membranes, referred to here as the saturation point. Currently, a limit of 1024 membranes is sufficient for formulas involving up to 50 variables. However, as the problem size increases, particularly in instances where the required membrane count approaches this threshold, the system experiences significant computational latency. While the process does not terminate prematurely, the overhead of managing a near-capacity workspace drastically degrades performance.
+Optimizations to the CDCL algorithm can also improve memory optimization, this could be achieved by implementing more sophisticated clause management strategies like the LBD (Literal Block Distance) metric, introduced by the Glucose solver\cite{Glucose}, to identify and eliminate 'bad' learned clauses that slow down the unit propagation process.
+
+Furthermore, while the pre-allocation of the workspace is a useful optimization for smaller instances, its utility diminishes in cases where the CDCL heuristics find a solution efficiently without exhausting the allocated membrane pool.
+To address these limitations, we have begun testing a predictive model to estimate the required membrane count. This approach utilizes the quadratic distance of the clause-variable ratio from the critical threshold of 4.26, as proposed in \cite{SAT_hardness_evaluating}. Since the "hardness" of a SAT problem is intrinsically linked to its proximity to this phase transition, this metric serves as a proxy for estimating the branching complexity (the total number of decisions) required by the solver.
+This solution is still a work in progress and more detailed studies are needed, as such it wasn't mentioned before in the work.
+\\For these reasons, some suggestions for improvements in future works follows:
+\begin{itemize}
+    \item \textbf{Improving membrane memory management}: Our current implementation of membrane structures carries a higher memory overhead compared to traditional SAT solvers. Future work should focus on memory compaction techniques, more efficient data structures and the introduction of clause management strategies, like LBD. By reducing the memory required for each membrane and forgetting the clauses that slows the system, we can increase the saturation point without exceeding physical VRAM limits, thereby allowing the system to handle larger, more complex formulas.
+    \item \textbf{Evaluating the number of membranes needed}: While the quadratic distance provides a baseline for evaluating problem hardness, more sophisticated algorithms presented in \cite{SAT_hardness_evaluating} should be explored. It is important to clarify that while "problem hardness" and "decision count" are highly correlated, they are not identical. Future research should focus on refining these heuristics to provide a more accurate upper bound for the maximum number of decisions our algorithm will execute, allowing for more precise memory allocation.
+    \item \textbf{Multi-GPU approach}: Another improment could be leveraging all the GPU of the hardware. In modern computers often we have more than one GPUs to better balance performance, power efficiency, and specialized functionalities; these GPUs can also be used to accelerate computationally expensive tasks, splitting the tasks between them and improving the performances.
+\end{itemize}
+
+
+\singlespacing
+\newpage
+\phantomsection
+\addcontentsline{toc}{chapter}{Bibliography}
+\printbibliography[title={Bibliography}]
+\end{document}

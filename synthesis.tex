@@ -1,0 +1,156 @@
+\documentclass[11pt]{article}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{geometry}
+\geometry{a4paper, margin=1in}
+
+\title{Synthesis: Implementing a Solution for SAT using CDCL in P Systems}
+\author{Stefano Giacomini (Mat.:829854)}
+\date{Academic Year 2024--2025}
+
+\begin{document}
+
+\maketitle
+
+\section{Introduction and Objectives}
+Membrane Computing, introduced by Gh. Păun, is a branch of Natural Computing inspired by the biological structure and functional processes of living cells. 
+The primary focus of this field is the "P system," a computational framework where processing is distributed across a set of nested or networked membranes. 
+These membranes define specific compartments containing "objects", symbolic representations of data, that evolve through local rules and, because these rules can be applied simultaneously throughout all membranes, P systems are inherently parallel.
+
+The high-level parallelism of P systems makes them highly effective for addressing computationally "hard" problems like the Boolean Satisfiability Problem (SAT) and to bring these theoretical models into a practical environment, researchers utilize GPUs and programming models like NVIDIA's CUDA to simulate this distributed nature with high efficiency.
+
+The main aim of this thesis is to advance the state of GPU-accelerated P systems by implementing a SAT solution that utilizes the Conflict-Driven Clause Learning (CDCL) algorithm. 
+While previous implementations, like the ones we will see in this thesis, successfully simulates the P system in CUDA to solve SAT, CDCL is the modern standard for high-performance SAT solving. 
+By leveraging CUDA, this work integrates the CDCL algorithm and VSIDS (Variable State Independent Decaying Sum) heuristic into the membrane computing paradigm to create a new and more modern P system SAT solver.
+
+\section{Mathematical Preliminaries}
+\subsection{P Systems and Active Membranes}
+P systems, also known as membrane systems, are a class of distributed and parallel computing models inspired by the structure and functioning of living cells.
+This structure contains: 
+\begin{itemize}
+    \item Membranes, structural units arranged hierarchically that can be nested within one another, creating a rooted tree structure where each node represents a membrane and the edges
+represent the parent-child relationships between membranes. 
+    \item Multisets of objects, Within each membrane, there are objects that represent chemical substances or data. These objects are typically represented as symbols or strings and can be transformed or moved between membranes according to specific rules.
+    \item Rules, each membrane contains a set of evolution rules that dictate how objects can be transformed, combined, or moved between membranes. These rules are applied in parallel across all membranes.
+    \item Environment, the outermost membrane, which can interact with the external world by receiving inputs and producing outputs
+\end{itemize}
+A fundamental limitation of "basic transition" P systems is that their parallelism is insufficient to solve NP-complete problems in polynomial time since they have a fixed number of membranes decided prior to the computation.
+However, "P systems with active membranes" introduce membrane division, similar to the mitosis of cells, which builds an exponential workspace in polynomial time during the computation, making such solutions possible. 
+These systems also use electrical charges (positive +, neutral 0, or negative -) to influence rule applicability and dynamics, adding an additional layer of control to the system.
+
+\subsection{The SAT Problem and Solvers}
+
+The Boolean satisfiability problem (SAT) is a fundamental problem
+in computer science and mathematical logic and one of the most studied problems in computational complexity theory, since it was the first problem proven to be NP-complete by the Cook-Levin theorem.
+The SAT problem can be formally defined as follows: given a Boolean formula in conjunctive normal form (CNF), determine whether there exists an assignment of truth values (true or false) to
+the variables in the formula such that the entire formula evaluates to true. 
+
+Over the years, various algorithms and heuristics have been developed to tackle the SAT problem more efficiently than the brute-force
+search. Since the SAT is a NP-complete problem, the worst case for any known algorithm is still exponential time, but many algorithms perform well on average or for specific types of instances.
+SAT solvers can be divided into two main categories: complete and incomplete solvers. Complete solvers guarantee to find a solution, if
+one exists, or prove that no solution exists, incomplete solvers instead, on the other hand, do not guarantee to find a solution or prove unsatisfiability but can often find solutions quickly for certain types of instances. 
+In this work we will talk about CDCL (Conflict-Driven Clause Learning), a complete solver that analyze conflicts that arise during the search process to learn new clauses that prevent the same conflicts from occurring again, reducing the search space.
+
+\section{System implementations for SAT}
+The thesis introduce two software implementations of a family of P systems with active membranes designed to tackle the SAT problem developed in the PCUDASAT project. 
+These implementations are made with CUDA, a parallel computing platform and programming model developed by NVIDIA for parallel computing on NVIDIA GPUs, and are the Parallel simulator and the Hybrid simulator.
+The Parallel simulator maps membranes to thread blocks and literals to individual threads, mirroring the theoretical membrane model's parallelism.
+The Hybrid simulator tries to minimize overhead by combining multiple CUDA operations into fewer kernels and replacing dynamic control objects with static variables to reduce synchronization costs.
+
+Some theoretical improvements inspired by the hybrid simulator are introduced to further reduce overhead and break the memory wall of creating an exponential workspace, the latter is done by introducing a sliding-window technique.
+We also introduce the Saturation Point, the threshold where adding more parallel tasks (membranes) no longer reduces execution time because the GPU's hardware resources (SMs, bandwidth) are fully utilized.
+The Hybrid simularor and these improvements are the base, with the CDCL algorithm and VSIDS heuristic, for our P system implementation.
+
+\section{CDCL P System Solver}
+\subsection{CDCL and VSIDS}
+CDCL(Conflict-Driven Clause Learning) is an algorithm for solving the Boolean satisfiability problem (SAT) focused on finding an assignment of binary values to variables that makes a given Conjunctive Normal Form (CNF) formula true.
+Based on the on the Davis-Putnam-Logemann-Loveland (DPLL) algorithm, it recursively applies a set of rules to simplify the formula and explore the search space, but unlike the algorithm it's based from, it also includes a conflict analysis mechanism
+that allows it to learn from conflicts encountered during the search process, using clause learning and a non-chronological backjump.
+The rules that are applied are:
+\begin{itemize}
+    \item Unit Propagation, if a clause becomes a unit clause (meaing it has only one unassigned literal), then that literal must be assigned a value that satisfies the clause.
+    \item Pure Literal Elimination, if a literal appears with only one polarity (either always positive or always negative) in the formula, it can be assigned a value that satisfies all clauses containing that literal.
+    \item Decision, if there are no unit clauses or pure literals, the algorithm makes a decision about the value of an unassigned variable, in our case creating two new formulas, membranes, wherein the chosen literal has the two different assignments.
+\end{itemize}
+To decide which variable to assign during the decision rule we use the Variable State Independent Decaying Sum (VSIDS) heuristic, 
+which assigns a score to each variable based on its involvement in conflicts and its activity in the search process.
+This score evolves dynamically during the execution of the solver and it's characterized by two main behaviors: additive bumping and multiplicative decay.
+Whenever a conflict occurs the scores of the variables involved in that conflict are increased by a fixed amount, known as the bump, usually set to one.
+To prevent the scores from growing indefinitely and to allow the solver to adapt to changes in
+the search space, the scores of all variables are periodically multiplied by a decay factor $\alpha$, with $0 < \alpha < 1$, which ensures that older conflicts have less influence on variable selection.
+
+When a conflict is detected CDCL analyzes it to find the set of assignments responsible and the Unique Implication Point (UIP), which is the earliest point in the implication
+graph where the conflict can be resolved and, with these elements, it creates a new clause which is added to the formula to steer future decisions.
+The backjump instead is a non-chronological backjump, meaning the solver jumps back multiple levels in the search tree to the point where the conflict can be resolved, the level to which backjump is determined by the decision level of the UIP.
+Decision level is a concept used to track the depth of the search tree, with each decision increasing the level by one and backjumping to a decision level means returning to that level in the
+search tree, eliminating all decisions made at higher levels.
+
+\subsection{CDCL P system model}
+Taking inspiration from the hybrid solution with the improvement proposed and the CDCL algorithm with the VSIDS heuristic, a P system model for solving SAT was proposed.
+In this model membranes are treated as nodes of a rooted binary search
+tree, where each edge represents a literal assignment made by the decision rule and the membranes' decision level corresponds to the
+node's depth. The P system starts with a single membrane (the root), representing the formula's clauses without any variable assignments. The formula is then simplified using the Pure literal and Unit propagation rules until they can no longer be applied, once this happens, two new membranes are created with the decision rule. These child
+membranes are copies of the parent, but the chosen variable is assigned opposite values in each, moving the search to a new decision level. 
+If a conflict is detected at any point, the clause learning and backjump are triggered, adding a new clause to the formula and returning the search to the decision level of the first assignment that
+caused it. These steps are done in a loop, until a path either reaches a membrane that satisfies all clauses, all variables are assigned without a solution being found or we have a conflict at decision level zero.
+
+The algorithm has five stages, two outside the main loop, the Generation stage and the Output stage, and three inside this loop.
+After the Generation stage initialize the first membrane, we enter the main loop which ends if a solution has been reached, either a membrane that satisfies all clauses or one that assigned all variables without satisfying the caluses has been found.
+The first step of the loop is the Simplification stage, which apllies unit propagation and pure literal elimination repeatedly until they can no longer be applied.
+If no conflict or solution is found, we proceed to the Decision stage, where, using the VSIDS heuristic, a variable is selected to be assigned. A new membrane is created, splitting the search, and assigned the opposite value, doubling the membrane count.
+If a conflict has been found and we haven't reached a result, we proceed to the Backjump Stage, which is a loop, since after the backjump we propagate the negation of the UIP and it can create a conflict.
+The backjump stage consists of both the conflict analysis and the backjump, meaning we create the learned clause, as said before, and then proceed to the backjump itself.
+This stage loops if the propagated negation of the UIP triggers further conflicts.
+After the backjump we check again if we found a result, if we did at anypoint the loop ends, starting the Output stage.
+In this stage we output the result, which is either "Yes" if a membrane that satisfied all clauses was found, or "No" if a membrane that either assigned all variables without satisfing the clauses or has a conflict at decision level zero was found.
+
+\subsection{Implementation}
+Our implementation of this P system model was made in CUDA to leverage the parallel processing capabilities of GPUs.
+The data structures used represent the main components of the model, such as membranes, clauses and variables involved in the SAT problem. Clauses are a simple structure containing an array of literals, where each literal is represented by an integer that encodes both the variable index and its polarity, and a boolean variable that indicates if the clause is satisfied.
+The membranes are instead a more complex structure, since they contain all the data needed for CDCL rules, conflict analysis, backjump, learned clauses and VSIDS.
+
+The Simplification kernel is responsible for applying the unit propagation and pure literal rules to the formula for each membrane in a loop until no more simplifications are possible, each block represents a membrane and each thread checks a different clause or variable to apply the rules in parallel. 
+After each simplification a variable is assigned a literal and propagated in parallel to all clauses, if a conflict is generated the conflict analysis, clause learning and VSIDS update mechanisms are triggered.
+In our implementation, these mechanisms are implemented direclty in both the simplification and decision kernels, to reduce the overhead of having a different function checking where the conflict accured in the backjump kernel.
+To handle the clause learning section, the learned clause needs to be shared with the other membranes during the backjump kernel, to do so each kernel has in input two arrays, one for the learned clauses and one for the UIPs, where each element of the arrays corresponds to the appropriate membrane.
+
+In the Decision kernel each block represents a membrane and each thread checks a different variable to select
+the one with the highest VSIDS score, after this variable is assigned we propagate it like before. If there is no conflict, and if the number of membranes is less than the maximum allowed, a
+new membrane is created as a copy of the original membrane, but with the opposite assignment for the chosen variable. We propagate it to all clauses and, if a conflict is detected in either
+membrane, the conflict handling and VSIDS update section is triggered.
+If the number of membranes has reached the maximum allowed, the decision kernel does not create new membranes, but instead assigns the variable with the highest VSIDS score in each membrane without splitting, allowing the algorithm to continue even if the GPU is full.
+
+During the Backjump kernel, each membrane is represented by a block that checks if has encountered a conflict by looking at the UIPs array and is responsible for performing the backjump and adding the learned clauses for that membrane. This backjump is based on the conflict analysis results stored in the learnedClauses and UIPs arrays, each membrane
+that has encountered a conflict calculates the backjump level based on his UIP, updating its state accordingly, but all membranes add all learned clause to their formula, allowing the solver to learn from conflicts across all membranes.
+After the backjump and the addition of the learned clauses, we propagate the negation of the UIP and check if it creates a conflict, if it does the usual conflict handling and VSIDS update is triggered, this process continues until there are no longer conflicts after the backjump and the UIP propagation.
+
+The saturation point of the algorithm, which determines the maximum number of membranes that can be created without running out of memory on the GPU, is calculated empirically by testing the
+memory usage of the solver with different numbers of membranes.
+The inputs used are taken from the SATLIB library, a library of benchmark SAT problems that are satisfiable and have different sizes, but all with a
+clause variable ratio arount 4.26, which is known to be a hard region for SAT problems.
+These inputs were used to test different numbers of maximum membranes, and the saturation point was identified as the point at which incrementing the maximun number of membranes stops improving performance, which in our case is around 1024, but this number depends on the hardware used and is not a hard limit, meaning that if we have a higher number of variables and clauses this number might be smaller, 
+as such this value should be calculated again if we use different hardware or bigger inputs.
+
+\subsection{Performance comparison}
+We performed two main comparisons, one with the Parallel and Hybrid simulators, and another with a CUDA porting of MicroSAT, which is a more classical parallel implementation on CDCL.
+
+In the first comparison we used smaller formulas in input, having 10 or 20 variables, because the Paralled and Hybrid simulators can't handle inputs with too many variables, since they need to create a worksapce of $2^n$ membranes, with n number of variables.
+Our solver overcomes this ”memory wall” since the number of membrane created is related to the number of decisions needed, which is related to the complexity of the problem rather than its size, and that's why it performed better on the inputs with more variables than its competitors.
+
+In the second comparison instead we used the inputs from the SATLIB library, like in the calculation of the saturation point.
+This inputs are bigger than the ones used in the previous comparison, having even 50 variables, and with these inputs MicroSAT-CUDA achieves faster times but the performance gap remains constant.
+This better performance is primarily attributed to MicroSAT-CUDA's direct memory management and its utilization of multiple GPUs, however the fact that the CDCL P system scales in parallel with what
+is essentially a SAT solver regarded as a standard, can be seen as a confermation of the efficiency of our solver.
+
+\section{Results and future works}
+
+These results validate that the CDCL P system solver is not only an improvement over previous P system models but also a
+good solver in the broader landscape of parallel SAT solving.
+The performance comparison with MicroSAT-CUDA enlighted some of the limitation of our work but also how we can improve it.
+For this reason the main improvements proposed for future works are improving memory management and creating a multi-GPU approach to better leverege the power of the multiple GPUs modern computers have.
+Another improvement proposed is to calculate the number of membranes necessary for finding the solution, since if we find the solution in a few decision we are not going to need the whole memory in the GPU, which instead we always allocate in our algorithm.
+For this reason another proposition is to use some of the algorithms, that already exist in the literature, to calculate the hardness of a SAT problem to estimate the number of decision, and therefore membranes, needed to find a solution.
+
+
+\end{document}
